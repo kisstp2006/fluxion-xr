@@ -66,6 +66,7 @@ internal static class Program
         ("Action", "AGripPoseFollowsTheHand", ActionTest.AGripPoseFollowsTheHand),
         ("Action", "HapticsReachTheHand", ActionTest.HapticsReachTheHand),
         ("Action", "TheProfileIsReportedAfterAttach", ActionTest.TheProfileIsReportedAfterAttach),
+        ("Action", "NoProfileBeforeAttachIsTheRuntimesAnswer", ActionTest.NoProfileBeforeAttachIsTheRuntimesAnswer),
         ("Action", "BindingsOfOtherProfilesAreIgnored", ActionTest.BindingsOfOtherProfilesAreIgnored),
         ("Action", "SyncingWithoutFocusReadsInactive", ActionTest.SyncingWithoutFocusReadsInactive),
         ("Action", "BindingsAreFixedByAttaching", ActionTest.BindingsAreFixedByAttaching),

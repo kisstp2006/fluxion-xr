@@ -233,13 +233,18 @@ public sealed unsafe class XrSession : IDisposable
     /// <summary>
     /// The path of the interaction profile the runtime chose for a hand, such as the one of <see cref="XrPaths.RightHand"/>, or
     /// <see cref="XrConstants.NullPath"/> while there is none: before the action sets are attached, or when no suggestion fits the
-    /// controller. The program is told when this changes.
+    /// controller. The program is told when this changes. Before <see cref="AttachActionSets"/> the runtime answers
+    /// <see cref="XrResult.ErrorActionsetNotAttached"/>, which this turns into <see cref="XrConstants.NullPath"/>: no profile yet, not a
+    /// failure. Any other failure throws <see cref="XrException"/>.
     /// </summary>
     public ulong CurrentInteractionProfile(ulong topLevelPath)
     {
         var functions = Functions;
         var state = new InteractionProfileState { Type = StructureType.InteractionProfileState };
-        Check(functions.GetCurrentInteractionProfile(Handle, topLevelPath, &state), "xrGetCurrentInteractionProfile");
+        var result = Track(functions.GetCurrentInteractionProfile(Handle, topLevelPath, &state));
+        if (result == XrResult.ErrorActionsetNotAttached)
+            return XrConstants.NullPath;
+        XrException.ThrowIfFailed(result, "xrGetCurrentInteractionProfile");
         return state.InteractionProfile;
     }
 

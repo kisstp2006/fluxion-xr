@@ -194,6 +194,23 @@ internal static class ActionTest
         Test.Bool(!rig.Instance.PollEvent(out _));
     }
 
+    public static unsafe void NoProfileBeforeAttachIsTheRuntimesAnswer()
+    {
+        using var rig = new FrameTest.Rig();
+        var right = rig.Instance.StringToPath(XrPaths.RightHand);
+
+        // The runtime refuses to name a profile while the session has no action sets; the library turns that into "no profile".
+        var state = new Native.InteractionProfileState { Type = Native.StructureType.InteractionProfileState };
+        var result = rig.Instance.Functions.GetCurrentInteractionProfile(rig.Session.Handle, right, &state);
+        Test.Bool(result == XrResult.ErrorActionsetNotAttached);
+        Test.Int((long)rig.Session.CurrentInteractionProfile(right), 0);
+        Test.Bool(!rig.Session.IsLost);
+
+        var set = rig.Instance.CreateActionSet("gameplay", "Gameplay");
+        rig.Session.AttachActionSets([set]);
+        Test.Bool(rig.Instance.Functions.GetCurrentInteractionProfile(rig.Session.Handle, right, &state) == XrResult.Success);
+    }
+
     public static void BindingsOfOtherProfilesAreIgnored()
     {
         using var rig = new FrameTest.Rig();

@@ -227,6 +227,13 @@ internal static unsafe partial class Entry
         if (Array.IndexOf(TopLevelPaths, path) < 0)
             return XrResult.ErrorPathUnsupported;
 
+        // A session with no action sets has no profile to name, which the runtime says as a result.
+        var attached = false;
+        foreach (var set in runtime.Handles.All<SimulatedActionSet>())
+            attached |= set.AttachedSession == session;
+        if (!attached)
+            return XrResult.ErrorActionsetNotAttached;
+
         // The runtime has chosen the headset's profile for a path once something is bound under it.
         state->InteractionProfile = XrConstants.NullPath;
         foreach (var set in runtime.Handles.All<SimulatedActionSet>())
