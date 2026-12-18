@@ -16,6 +16,7 @@ internal static class Program
         ("Runtime", "NegotiationAcceptsVersionOne", RuntimeTest.NegotiationAcceptsVersionOne),
         ("Runtime", "NegotiationRefusals", RuntimeTest.NegotiationRefusals),
         ("Runtime", "TheInstalledRuntimeNegotiates", RuntimeTest.TheInstalledRuntimeNegotiates),
+        ("Layout", "EveryItemMatches", LayoutTest.EveryItemMatches),
     ];
 
     private static int Main(string[] arguments)

@@ -18,8 +18,7 @@ public sealed unsafe class XrRuntime
     private const string RegistryValueName = "ActiveRuntime";
 
     // The handshake's version of the loader interface, which a runtime must answer with, and the API versions the binding accepts.
-    private const uint LoaderInterfaceVersion = 1;
-    private const uint StructVersion = 1;
+    private const uint LoaderInterfaceVersion = NegotiationVersions.CurrentLoaderRuntimeVersion;
     private const ushort SupportedApiMajor = 1;
 
     private XrRuntime(string name, string? libraryPath, ulong apiVersion, nint getInstanceProcAddr)
@@ -110,7 +109,7 @@ public sealed unsafe class XrRuntime
         var loaderInfo = new NegotiateLoaderInfo
         {
             StructType = LoaderInterfaceStructs.LoaderInfo,
-            StructVersion = StructVersion,
+            StructVersion = NegotiationVersions.LoaderInfoStructVersion,
             StructSize = (nuint)sizeof(NegotiateLoaderInfo),
             MinInterfaceVersion = LoaderInterfaceVersion,
             MaxInterfaceVersion = LoaderInterfaceVersion,
@@ -120,7 +119,7 @@ public sealed unsafe class XrRuntime
         var request = new NegotiateRuntimeRequest
         {
             StructType = LoaderInterfaceStructs.RuntimeRequest,
-            StructVersion = StructVersion,
+            StructVersion = NegotiationVersions.RuntimeInfoStructVersion,
             StructSize = (nuint)sizeof(NegotiateRuntimeRequest),
         };
 

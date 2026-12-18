@@ -3,6 +3,14 @@ using System.Runtime.InteropServices;
 
 namespace Fluxion.Xr.Native;
 
+/// <summary>The versions of the loader-to-runtime handshake this binding speaks.</summary>
+public static class NegotiationVersions
+{
+    public const uint CurrentLoaderRuntimeVersion = 1;
+    public const uint LoaderInfoStructVersion = 1;
+    public const uint RuntimeInfoStructVersion = 1;
+}
+
 /// <summary>The tag at the start of each structure of the loader-to-runtime handshake, which says which one it is.</summary>
 public enum LoaderInterfaceStructs
 {
