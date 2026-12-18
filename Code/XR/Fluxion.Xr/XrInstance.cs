@@ -66,16 +66,18 @@ public sealed unsafe class XrInstance : IDisposable
         var enabled = options.Extensions.Concat(options.RequiredExtensions).Where(offered.Contains).Distinct().ToArray();
 
         var handle = CreateHandle(global, options, enabled);
-        var functions = XrFunctions.Load(runtime.GetInstanceProcAddr, handle, enabled);
+        // Looked up first and alone: whatever goes wrong afterwards, the instance can still be destroyed.
+        var destroyInstance = (delegate* unmanaged<ulong, XrResult>)new FunctionLookup(runtime.GetInstanceProcAddr, handle).Required("xrDestroyInstance"u8);
         try
         {
+            var functions = XrFunctions.Load(runtime.GetInstanceProcAddr, handle, enabled);
             var properties = new InstanceProperties { Type = StructureType.InstanceProperties };
             XrException.ThrowIfFailed(functions.GetInstanceProperties(handle, &properties), "xrGetInstanceProperties");
             return new XrInstance(runtime, functions, handle, enabled, Utf8Text.Read(properties.RuntimeName, Limits.MaxRuntimeNameSize), properties.RuntimeVersion);
         }
         catch
         {
-            functions.DestroyInstance(handle);
+            destroyInstance(handle);
             throw;
         }
     }

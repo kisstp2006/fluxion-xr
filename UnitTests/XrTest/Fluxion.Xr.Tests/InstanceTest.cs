@@ -180,6 +180,16 @@ internal static unsafe class InstanceTest
         Test.Bool(!instance.PollEvent(out _));
     }
 
+    public static void AnInstanceThatCannotLoadItsFunctionsIsDestroyed()
+    {
+        using var simulated = new SimulatedRuntime(Headset);
+        simulated.WithholdFunction("xrGetD3D12GraphicsRequirementsKHR");
+        var refused = Catch<XrException>(() => XrInstance.Create(simulated.Runtime, new InstanceOptions { Extensions = [XrExtensions.D3D12] }));
+        Test.Bool(refused != null);
+        Test.Contains(refused?.Message, "xrGetD3D12GraphicsRequirementsKHR");
+        Test.Int(simulated.LiveInstanceCount, 0);
+    }
+
     public static void AnInstanceDisposesOnceAndRefusesLaterUse()
     {
         using var simulated = new SimulatedRuntime(Headset);

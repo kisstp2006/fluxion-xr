@@ -24,6 +24,7 @@ internal static class Program
         ("Instance", "PathsAreChecked", InstanceTest.PathsAreChecked),
         ("Instance", "EnumerationRetriesWhenTheCountGrows", InstanceTest.EnumerationRetriesWhenTheCountGrows),
         ("Instance", "EventsComeInOrder", InstanceTest.EventsComeInOrder),
+        ("Instance", "AnInstanceThatCannotLoadItsFunctionsIsDestroyed", InstanceTest.AnInstanceThatCannotLoadItsFunctionsIsDestroyed),
         ("Instance", "AnInstanceDisposesOnceAndRefusesLaterUse", InstanceTest.AnInstanceDisposesOnceAndRefusesLaterUse),
         ("RealRuntime", "TheInstalledRuntimeMakesAnInstance", RealRuntimeTest.TheInstalledRuntimeMakesAnInstance),
         ("Layout", "EveryItemMatches", LayoutTest.EveryItemMatches),

@@ -78,6 +78,8 @@ internal static unsafe class Entry
         {
             if (!wanted.SequenceEqual(entry.Name))
                 continue;
+            if (SimulatedRuntime.Current!.WithheldFunctions.Contains(Encoding.ASCII.GetString(entry.Name)))
+                return XrResult.ErrorFunctionUnsupported;
             // Only the functions that exist before an instance may be asked for without one.
             if (simulatedInstance == null && !IsGlobal(entry.Name))
                 return XrResult.ErrorHandleInvalid;

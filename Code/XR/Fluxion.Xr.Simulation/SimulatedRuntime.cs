@@ -48,6 +48,14 @@ public sealed unsafe class SimulatedRuntime : IDisposable
 
     internal HandleTable Handles { get; } = new();
 
+    /// <summary>How many instances are alive: made and not yet destroyed.</summary>
+    public int LiveInstanceCount => Handles.All<SimulatedInstance>().Count();
+
+    internal HashSet<string> WithheldFunctions { get; } = [];
+
+    /// <summary>Makes <c>xrGetInstanceProcAddr</c> refuse the function, as a runtime does that offers an extension without implementing all of it.</summary>
+    public void WithholdFunction(string name) => WithheldFunctions.Add(name);
+
     /// <summary>
     /// Makes the runtime offer one more extension in the moment between the next two calls of an enumeration, the way a runtime whose
     /// service starts a feature does; the first count then comes up one short.
