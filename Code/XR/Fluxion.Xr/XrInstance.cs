@@ -97,6 +97,8 @@ public sealed unsafe class XrInstance : IDisposable
         }
         XrException.ThrowIfFailed(result, "xrPollEvent");
         xrEvent = Decode(&buffer);
+        if (xrEvent is { Kind: XrEventKind.SessionStateChanged, Session: { } session })
+            session.Update(xrEvent.State);
         return true;
     }
 
@@ -138,16 +140,41 @@ public sealed unsafe class XrInstance : IDisposable
         return true;
     }
 
-    /// <summary>Disposes what was made from the instance, newest first, then the instance. Disposing again does nothing.</summary>
+    /// <summary>
+    /// Disposes what was made from the instance, newest first, then the instance. A child that throws does not keep the others or the
+    /// instance from being disposed: the exceptions come together as an <see cref="AggregateException"/> once everything is gone.
+    /// Disposing again does nothing.
+    /// </summary>
     public void Dispose()
     {
         if (disposed)
             return;
-        for (var index = children.Count - 1; index >= 0; index--)
-            children[index].Dispose();
-        children.Clear();
+        List<Exception>? failures = null;
+        while (children.Count > 0)
+        {
+            var child = children[^1];
+            children.RemoveAt(children.Count - 1);
+            try
+            {
+                child.Dispose();
+            }
+            catch (Exception exception)
+            {
+                (failures ??= []).Add(exception);
+            }
+        }
         disposed = true;
         functions.DestroyInstance(Handle);
+        if (failures != null)
+            throw new AggregateException("Objects of the instance failed to dispose.", failures);
+    }
+
+    private XrSession? FindSession(ulong handle)
+    {
+        foreach (var child in children)
+            if (child is XrSession session && session.Handle == handle)
+                return session;
+        return null;
     }
 
     /// <summary>Makes the instance responsible for disposing <paramref name="child"/> when it is disposed itself.</summary>
@@ -205,14 +232,14 @@ public sealed unsafe class XrInstance : IDisposable
         }
     }
 
-    private static XrEvent Decode(EventDataBuffer* buffer)
+    private XrEvent Decode(EventDataBuffer* buffer)
     {
         var type = buffer->Type;
         switch (type)
         {
             case StructureType.EventDataSessionStateChanged:
                 var stateChanged = (EventDataSessionStateChanged*)buffer;
-                return new XrEvent { Kind = XrEventKind.SessionStateChanged, Time = stateChanged->Time, State = stateChanged->State, RawType = (int)type };
+                return new XrEvent { Kind = XrEventKind.SessionStateChanged, Time = stateChanged->Time, State = stateChanged->State, Session = FindSession(stateChanged->Session), RawType = (int)type };
             case StructureType.EventDataInstanceLossPending:
                 return new XrEvent { Kind = XrEventKind.InstanceLossPending, Time = ((EventDataInstanceLossPending*)buffer)->LossTime, RawType = (int)type };
             case StructureType.EventDataReferenceSpaceChangePending:

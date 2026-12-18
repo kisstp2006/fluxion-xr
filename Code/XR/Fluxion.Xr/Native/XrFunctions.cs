@@ -39,6 +39,12 @@ public sealed unsafe class XrFunctions
     public delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, ViewConfigurationView*, XrResult> EnumerateViewConfigurationViews;
     public delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult> EnumerateEnvironmentBlendModes;
 
+    public delegate* unmanaged<ulong, SessionCreateInfo*, ulong*, XrResult> CreateSession;
+    public delegate* unmanaged<ulong, XrResult> DestroySession;
+    public delegate* unmanaged<ulong, SessionBeginInfo*, XrResult> BeginSession;
+    public delegate* unmanaged<ulong, XrResult> EndSession;
+    public delegate* unmanaged<ulong, XrResult> RequestExitSession;
+
     // XR_KHR_D3D11_enable
     public delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D11KHR*, XrResult> GetD3D11GraphicsRequirementsKHR;
 
@@ -50,6 +56,11 @@ public sealed unsafe class XrFunctions
     public delegate* unmanaged<ulong, VulkanInstanceCreateInfoKHR*, nint*, int*, XrResult> CreateVulkanInstanceKHR;
     public delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult> GetVulkanGraphicsDevice2KHR;
     public delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult> CreateVulkanDeviceKHR;
+
+    // XR_FB_display_refresh_rate
+    public delegate* unmanaged<ulong, uint, uint*, float*, XrResult> EnumerateDisplayRefreshRatesFB;
+    public delegate* unmanaged<ulong, float*, XrResult> GetDisplayRefreshRateFB;
+    public delegate* unmanaged<ulong, float, XrResult> RequestDisplayRefreshRateFB;
 
     /// <summary>Looks the instance's functions up, those of the extensions in <paramref name="enabledExtensions"/> included.</summary>
     public static XrFunctions Load(nint getInstanceProcAddr, ulong instance, IReadOnlyCollection<string> enabledExtensions)
@@ -66,6 +77,11 @@ public sealed unsafe class XrFunctions
             GetSystemProperties = (delegate* unmanaged<ulong, ulong, SystemProperties*, XrResult>)lookup.Required("xrGetSystemProperties"u8),
             EnumerateViewConfigurationViews = (delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, ViewConfigurationView*, XrResult>)lookup.Required("xrEnumerateViewConfigurationViews"u8),
             EnumerateEnvironmentBlendModes = (delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult>)lookup.Required("xrEnumerateEnvironmentBlendModes"u8),
+            CreateSession = (delegate* unmanaged<ulong, SessionCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateSession"u8),
+            DestroySession = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroySession"u8),
+            BeginSession = (delegate* unmanaged<ulong, SessionBeginInfo*, XrResult>)lookup.Required("xrBeginSession"u8),
+            EndSession = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrEndSession"u8),
+            RequestExitSession = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrRequestExitSession"u8),
         };
 
         if (enabledExtensions.Contains(XrExtensions.D3D11))
@@ -78,6 +94,12 @@ public sealed unsafe class XrFunctions
             functions.CreateVulkanInstanceKHR = (delegate* unmanaged<ulong, VulkanInstanceCreateInfoKHR*, nint*, int*, XrResult>)lookup.Required("xrCreateVulkanInstanceKHR"u8);
             functions.GetVulkanGraphicsDevice2KHR = (delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult>)lookup.Required("xrGetVulkanGraphicsDevice2KHR"u8);
             functions.CreateVulkanDeviceKHR = (delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult>)lookup.Required("xrCreateVulkanDeviceKHR"u8);
+        }
+        if (enabledExtensions.Contains(XrExtensions.RefreshRate))
+        {
+            functions.EnumerateDisplayRefreshRatesFB = (delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)lookup.Required("xrEnumerateDisplayRefreshRatesFB"u8);
+            functions.GetDisplayRefreshRateFB = (delegate* unmanaged<ulong, float*, XrResult>)lookup.Required("xrGetDisplayRefreshRateFB"u8);
+            functions.RequestDisplayRefreshRateFB = (delegate* unmanaged<ulong, float, XrResult>)lookup.Required("xrRequestDisplayRefreshRateFB"u8);
         }
         return functions;
     }

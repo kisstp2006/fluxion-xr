@@ -30,6 +30,14 @@ internal static unsafe class Entry
         new("xrStringToPath", (nint)(delegate* unmanaged<ulong, byte*, ulong*, XrResult>)&StringToPath),
         new("xrPathToString", (nint)(delegate* unmanaged<ulong, ulong, uint, uint*, byte*, XrResult>)&PathToString),
         new("xrGetSystem", (nint)(delegate* unmanaged<ulong, SystemGetInfo*, ulong*, XrResult>)&GetSystem),
+        new("xrCreateSession", (nint)(delegate* unmanaged<ulong, SessionCreateInfo*, ulong*, XrResult>)&CreateSession),
+        new("xrDestroySession", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroySession),
+        new("xrBeginSession", (nint)(delegate* unmanaged<ulong, SessionBeginInfo*, XrResult>)&BeginSession),
+        new("xrEndSession", (nint)(delegate* unmanaged<ulong, XrResult>)&EndSession),
+        new("xrRequestExitSession", (nint)(delegate* unmanaged<ulong, XrResult>)&RequestExitSession),
+        new("xrEnumerateDisplayRefreshRatesFB", (nint)(delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)&EnumerateDisplayRefreshRates, XrExtensions.RefreshRate),
+        new("xrGetDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float*, XrResult>)&GetDisplayRefreshRate, XrExtensions.RefreshRate),
+        new("xrRequestDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float, XrResult>)&RequestDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrGetSystemProperties", (nint)(delegate* unmanaged<ulong, ulong, SystemProperties*, XrResult>)&GetSystemProperties),
         new("xrEnumerateViewConfigurationViews", (nint)(delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, Native.ViewConfigurationView*, XrResult>)&EnumerateViewConfigurationViews),
         new("xrEnumerateEnvironmentBlendModes", (nint)(delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult>)&EnumerateEnvironmentBlendModes),
@@ -50,6 +58,15 @@ internal static unsafe class Entry
     private const uint RecommendedSamples = 1;
     private const uint MaxSamples = 4;
     private const nint SimulatedPhysicalDevice = 0x5151;
+
+    // The start every structure of a Next chain has; it is only ever read through pointers.
+#pragma warning disable CS0649
+    private struct ChainHeader
+    {
+        public StructureType Type;
+        public ChainHeader* Next;
+    }
+#pragma warning restore CS0649
 
     private readonly record struct FunctionEntry(byte[] Name, nint Address, string? Extension)
     {
@@ -149,7 +166,12 @@ internal static unsafe class Entry
         var simulatedInstance = FindInstance(instance);
         if (simulatedInstance == null)
             return XrResult.ErrorHandleInvalid;
-        SimulatedRuntime.Current!.Handles.Remove(simulatedInstance);
+        var runtime = SimulatedRuntime.Current!;
+        runtime.RecordDestruction("xrDestroyInstance");
+        // The runtime takes the instance's sessions with it, as the specification has it.
+        foreach (var session in runtime.Handles.All<SimulatedSession>().Where(session => session.Instance == simulatedInstance).ToList())
+            runtime.Handles.Remove(session);
+        runtime.Handles.Remove(simulatedInstance);
         return XrResult.Success;
     }
 
@@ -176,6 +198,10 @@ internal static unsafe class Entry
         if (!simulatedInstance.TryTakeEvent(out var simulatedEvent))
             return XrResult.EventUnavailable;
         simulatedEvent.WriteTo(buffer);
+        // The program is told the state now, so this is when the session is in it.
+        if (simulatedEvent.Type == StructureType.EventDataSessionStateChanged
+            && SimulatedRuntime.Current!.Handles.Find<SimulatedSession>(simulatedEvent.Session) is { } session)
+            session.State = simulatedEvent.State;
         return XrResult.Success;
     }
 
@@ -316,6 +342,7 @@ internal static unsafe class Entry
             return check;
         if (requirements == null || requirements->Type != StructureType.GraphicsRequirementsD3D11KHR)
             return XrResult.ErrorValidationFailure;
+        FindInstance(instance)!.RequirementsAsked.Add(GraphicsApi.D3D11);
         requirements->AdapterLuid = new Luid { LowPart = AdapterLuidLowPart, HighPart = AdapterLuidHighPart };
         requirements->MinFeatureLevel = Direct3DFeatureLevel11;
         return XrResult.Success;
@@ -329,6 +356,7 @@ internal static unsafe class Entry
             return check;
         if (requirements == null || requirements->Type != StructureType.GraphicsRequirementsD3D12KHR)
             return XrResult.ErrorValidationFailure;
+        FindInstance(instance)!.RequirementsAsked.Add(GraphicsApi.D3D12);
         requirements->AdapterLuid = new Luid { LowPart = AdapterLuidLowPart, HighPart = AdapterLuidHighPart };
         requirements->MinFeatureLevel = Direct3DFeatureLevel11;
         return XrResult.Success;
@@ -342,6 +370,7 @@ internal static unsafe class Entry
             return check;
         if (requirements == null || requirements->Type != StructureType.GraphicsRequirementsVulkan2KHR)
             return XrResult.ErrorValidationFailure;
+        FindInstance(instance)!.RequirementsAsked.Add(GraphicsApi.Vulkan);
         requirements->MinApiVersionSupported = XrVersion.Make(1, 0, 0);
         requirements->MaxApiVersionSupported = XrVersion.Make(1, 3, 0);
         return XrResult.Success;
@@ -395,7 +424,197 @@ internal static unsafe class Entry
         return XrResult.Success;
     }
 
+    [UnmanagedCallersOnly]
+    private static XrResult CreateSession(ulong instance, SessionCreateInfo* info, ulong* session)
+    {
+        var simulatedInstance = FindInstance(instance);
+        if (simulatedInstance == null)
+            return XrResult.ErrorHandleInvalid;
+        if (info == null || session == null || info->Type != StructureType.SessionCreateInfo)
+            return XrResult.ErrorValidationFailure;
+        if (info->SystemId != SimulatedRuntime.SystemId)
+            return XrResult.ErrorSystemInvalid;
+
+        // The chain must hold one graphics binding; structures of other kinds in it are not this function's business.
+        GraphicsApi? api = null;
+        var bindingUsable = false;
+        for (var link = (ChainHeader*)info->Next; link != null; link = (ChainHeader*)link->Next)
+        {
+            GraphicsApi bindingApi;
+            bool usable;
+            switch (link->Type)
+            {
+                case StructureType.GraphicsBindingD3D11KHR:
+                    bindingApi = GraphicsApi.D3D11;
+                    usable = ((GraphicsBindingD3D11KHR*)link)->Device != null;
+                    break;
+                case StructureType.GraphicsBindingD3D12KHR:
+                    bindingApi = GraphicsApi.D3D12;
+                    usable = ((GraphicsBindingD3D12KHR*)link)->Device != null && ((GraphicsBindingD3D12KHR*)link)->Queue != null;
+                    break;
+                case StructureType.GraphicsBindingVulkan2KHR:
+                    var vulkan = (GraphicsBindingVulkan2KHR*)link;
+                    bindingApi = GraphicsApi.Vulkan;
+                    usable = vulkan->Instance != 0 && vulkan->PhysicalDevice != 0 && vulkan->Device != 0;
+                    break;
+                default:
+                    continue;
+            }
+            if (api != null)
+                return XrResult.ErrorValidationFailure;
+            api = bindingApi;
+            bindingUsable = usable;
+        }
+        if (api is not { } graphicsApi)
+            return XrResult.ErrorGraphicsDeviceInvalid;
+        var extension = graphicsApi switch { GraphicsApi.D3D11 => XrExtensions.D3D11, GraphicsApi.D3D12 => XrExtensions.D3D12, _ => XrExtensions.Vulkan2 };
+        if (!simulatedInstance.Extensions.Contains(extension))
+            return XrResult.ErrorGraphicsDeviceInvalid;
+        if (!simulatedInstance.RequirementsAsked.Contains(graphicsApi))
+            return XrResult.ErrorGraphicsRequirementsCallMissing;
+        if (!bindingUsable)
+            return XrResult.ErrorGraphicsDeviceInvalid;
+
+        var runtime = SimulatedRuntime.Current!;
+        var rates = runtime.Headset.RefreshRates;
+        var simulatedSession = new SimulatedSession(simulatedInstance, rates.Length > 0 ? rates[0] : 0f);
+        *session = runtime.Handles.Add(simulatedSession);
+        simulatedSession.Tell(SessionState.Idle);
+        simulatedSession.Tell(SessionState.Ready);
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult DestroySession(ulong session)
+    {
+        var runtime = SimulatedRuntime.Current!;
+        runtime.RecordDestruction("xrDestroySession");
+        var simulatedSession = runtime.Handles.Find<SimulatedSession>(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (runtime.FailSessionDestruction)
+            return XrResult.ErrorRuntimeFailure;
+        runtime.Handles.Remove(simulatedSession);
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult BeginSession(ulong session, SessionBeginInfo* info)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (info == null || info->Type != StructureType.SessionBeginInfo)
+            return XrResult.ErrorValidationFailure;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+        if (simulatedSession.Running)
+            return XrResult.ErrorSessionRunning;
+        if (simulatedSession.State != SessionState.Ready)
+            return XrResult.ErrorSessionNotReady;
+        if (info->PrimaryViewConfigurationType != ViewConfigurationType.PrimaryStereo)
+            return XrResult.ErrorViewConfigurationTypeUnsupported;
+
+        simulatedSession.Running = true;
+        simulatedSession.Tell(SessionState.Synchronized);
+        simulatedSession.Tell(SessionState.Visible);
+        simulatedSession.Tell(SessionState.Focused);
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult EndSession(ulong session)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+        if (!simulatedSession.Running)
+            return XrResult.ErrorSessionNotRunning;
+        if (simulatedSession.State != SessionState.Stopping)
+            return XrResult.ErrorSessionNotStopping;
+
+        simulatedSession.Running = false;
+        simulatedSession.Tell(SessionState.Idle);
+        if (simulatedSession.ExitRequested)
+            simulatedSession.Tell(SessionState.Exiting);
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult RequestExitSession(ulong session)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+        if (!simulatedSession.Running)
+            return XrResult.ErrorSessionNotRunning;
+
+        simulatedSession.ExitRequested = true;
+        simulatedSession.Tell(SessionState.Stopping);
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult EnumerateDisplayRefreshRates(ulong session, uint capacity, uint* count, float* rates)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+
+        var supported = SimulatedRuntime.Current!.Headset.RefreshRates;
+        var result = Reserve(capacity, count, rates, supported.Length);
+        if (capacity == 0 || result != XrResult.Success)
+            return result;
+        supported.CopyTo(new Span<float>(rates, supported.Length));
+        return XrResult.Success;
+    }
+
+    [UnmanagedCallersOnly]
+    private static XrResult GetDisplayRefreshRate(ulong session, float* rate)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (rate == null)
+            return XrResult.ErrorValidationFailure;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+        *rate = simulatedSession.RefreshRate;
+        return XrResult.Success;
+    }
+
+    // A rate of zero asks for the runtime's own choice, which is the first of its rates.
+    [UnmanagedCallersOnly]
+    private static XrResult RequestDisplayRefreshRate(ulong session, float rate)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (simulatedSession.Lost)
+            return XrResult.ErrorSessionLost;
+
+        var supported = SimulatedRuntime.Current!.Headset.RefreshRates;
+        if (rate == 0f && supported.Length > 0)
+            rate = supported[0];
+        if (rate != 0f && Array.IndexOf(supported, rate) < 0)
+            return XrResult.ErrorDisplayRefreshRateUnsupportedFB;
+        if (rate != simulatedSession.RefreshRate)
+        {
+            simulatedSession.Instance.Post(SimulatedEvent.RefreshRateChanged(simulatedSession.RefreshRate, rate));
+            simulatedSession.RefreshRate = rate;
+        }
+        return XrResult.Success;
+    }
+
     private static bool IsGlobal(byte[] name) => GlobalFunctionNames.Any(global => global.AsSpan().SequenceEqual(name));
+
+    private static SimulatedSession? FindSession(ulong handle) => SimulatedRuntime.Current?.Handles.Find<SimulatedSession>(handle);
 
     private static SimulatedInstance? FindInstance(ulong handle) => SimulatedRuntime.Current?.Handles.Find<SimulatedInstance>(handle);
 

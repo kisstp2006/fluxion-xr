@@ -20,6 +20,8 @@ public sealed unsafe class SimulatedRuntime : IDisposable
 
     private readonly object extensionsLock = new();
     private string? extensionToAddAfterCount;
+    private readonly List<string> destroyed = [];
+    private long time;
 
     /// <summary>Makes the simulated runtime. Throws <see cref="InvalidOperationException"/> while another one lives.</summary>
     public SimulatedRuntime(SimulatedHeadset headset)
@@ -51,6 +53,22 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// <summary>How many instances are alive: made and not yet destroyed.</summary>
     public int LiveInstanceCount => Handles.All<SimulatedInstance>().Count();
 
+    /// <summary>How many sessions are alive: made and not yet destroyed.</summary>
+    public int LiveSessionCount => Handles.All<SimulatedSession>().Count();
+
+    /// <summary>The destroy functions the runtime has been called with, in order, such as <c>xrDestroySession</c>.</summary>
+    public IReadOnlyList<string> Destroyed
+    {
+        get
+        {
+            lock (destroyed)
+                return [.. destroyed];
+        }
+    }
+
+    /// <summary>Makes <c>xrDestroySession</c> answer an error and keep the session, as a runtime does that cannot let go of one.</summary>
+    public bool FailSessionDestruction { get; set; }
+
     internal HashSet<string> WithheldFunctions { get; } = [];
 
     /// <summary>Makes <c>xrGetInstanceProcAddr</c> refuse the function, as a runtime does that offers an extension without implementing all of it.</summary>
@@ -73,11 +91,55 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         Post(SimulatedEvent.EventsLost((uint)count));
     }
 
+    /// <summary>Tells the running sessions they became visible: the headset is on, the application shows in it but is not in front.</summary>
+    public void Show() => Move(SessionState.Visible);
+
+    /// <summary>Tells the running sessions they have the input focus.</summary>
+    public void Focus() => Move(SessionState.Focused);
+
+    /// <summary>Tells the running sessions they lost the input focus but can still be seen.</summary>
+    public void Unfocus() => Move(SessionState.Visible);
+
+    /// <summary>Tells the running sessions they cannot be seen, for example while the headset is off the head.</summary>
+    public void Hide() => Move(SessionState.Synchronized);
+
+    /// <summary>Tells the running sessions to stop; each ends when its program calls <c>End</c>.</summary>
+    public void Stop() => Move(SessionState.Stopping);
+
+    /// <summary>Loses every session: each is told <see cref="SessionState.LossPending"/>, and every call on it answers <see cref="XrResult.ErrorSessionLost"/> from now on.</summary>
+    public void Lose()
+    {
+        foreach (var session in Handles.All<SimulatedSession>())
+        {
+            session.Lost = true;
+            session.Tell(SessionState.LossPending);
+        }
+    }
+
+    /// <summary>Tells every instance it will be lost, as a runtime does when its service is about to stop.</summary>
+    public void LoseInstance() => Post(SimulatedEvent.InstanceLossPending(NextTime()));
+
     /// <summary>Adds the event to the queue of every instance.</summary>
     internal void Post(SimulatedEvent simulatedEvent)
     {
         foreach (var instance in Handles.All<SimulatedInstance>())
             instance.Post(simulatedEvent);
+    }
+
+    /// <summary>A moment later than any the runtime has given: its events carry them, so that they come in order.</summary>
+    internal long NextTime() => Interlocked.Add(ref time, 1_000_000);
+
+    internal void RecordDestruction(string function)
+    {
+        lock (destroyed)
+            destroyed.Add(function);
+    }
+
+    private void Move(SessionState state)
+    {
+        foreach (var session in Handles.All<SimulatedSession>())
+            if (session.Running && !session.Lost)
+                session.Tell(state);
     }
 
     /// <summary>A copy of the offered extensions, taken under the lock that the late addition also takes.</summary>

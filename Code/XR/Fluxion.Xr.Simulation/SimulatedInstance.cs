@@ -8,8 +8,21 @@ internal readonly struct SimulatedEvent
 {
     internal StructureType Type { get; init; }
     internal uint Count { get; init; }
+    internal ulong Session { get; init; }
+    internal SessionState State { get; init; }
+    internal long Time { get; init; }
+    internal float FromRate { get; init; }
+    internal float ToRate { get; init; }
 
     internal static SimulatedEvent EventsLost(uint count) => new() { Type = StructureType.EventDataEventsLost, Count = count };
+
+    internal static SimulatedEvent StateChanged(ulong session, SessionState state, long time)
+        => new() { Type = StructureType.EventDataSessionStateChanged, Session = session, State = state, Time = time };
+
+    internal static SimulatedEvent InstanceLossPending(long time) => new() { Type = StructureType.EventDataInstanceLossPending, Time = time };
+
+    internal static SimulatedEvent RefreshRateChanged(float from, float to)
+        => new() { Type = StructureType.EventDataDisplayRefreshRateChangedFB, FromRate = from, ToRate = to };
 
     /// <summary>Fills the event buffer the application polled with.</summary>
     internal unsafe void WriteTo(EventDataBuffer* buffer)
@@ -20,6 +33,20 @@ internal readonly struct SimulatedEvent
         {
             case StructureType.EventDataEventsLost:
                 ((EventDataEventsLost*)buffer)->LostEventCount = Count;
+                break;
+            case StructureType.EventDataSessionStateChanged:
+                var stateChanged = (EventDataSessionStateChanged*)buffer;
+                stateChanged->Session = Session;
+                stateChanged->State = State;
+                stateChanged->Time = Time;
+                break;
+            case StructureType.EventDataInstanceLossPending:
+                ((EventDataInstanceLossPending*)buffer)->LossTime = Time;
+                break;
+            case StructureType.EventDataDisplayRefreshRateChangedFB:
+                var rateChanged = (EventDataDisplayRefreshRateChangedFB*)buffer;
+                rateChanged->FromDisplayRefreshRate = FromRate;
+                rateChanged->ToDisplayRefreshRate = ToRate;
                 break;
         }
     }
@@ -33,6 +60,9 @@ internal sealed class SimulatedInstance(HashSet<string> extensions) : SimulatedO
     private readonly List<string> pathStrings = [];
 
     internal HashSet<string> Extensions { get; } = extensions;
+
+    /// <summary>The graphics APIs whose requirements the program has asked for, which a session needs before it is made.</summary>
+    internal HashSet<GraphicsApi> RequirementsAsked { get; } = [];
 
     internal void Post(SimulatedEvent simulatedEvent)
     {

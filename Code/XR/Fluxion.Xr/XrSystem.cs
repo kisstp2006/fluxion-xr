@@ -15,6 +15,7 @@ public sealed unsafe class XrSystem
 {
     private readonly ViewConfigurationView[] views;
     private readonly EnvironmentBlendMode[] blendModes;
+    private readonly bool[] requirementsAsked = new bool[Enum.GetValues<GraphicsApi>().Length];
 
     internal XrSystem(XrInstance instance, ulong id)
     {
@@ -67,6 +68,7 @@ public sealed unsafe class XrSystem
     public GraphicsRequirements D3D11Requirements()
     {
         var functions = FunctionsFor(XrExtensions.D3D11);
+        requirementsAsked[(int)GraphicsApi.D3D11] = true;
         var requirements = new GraphicsRequirementsD3D11KHR { Type = StructureType.GraphicsRequirementsD3D11KHR };
         XrException.ThrowIfFailed(functions.GetD3D11GraphicsRequirementsKHR(Instance.Handle, Id, &requirements), "xrGetD3D11GraphicsRequirementsKHR");
         return new GraphicsRequirements(CombineLuid(requirements.AdapterLuid), (uint)requirements.MinFeatureLevel, 0, 0);
@@ -76,6 +78,7 @@ public sealed unsafe class XrSystem
     public GraphicsRequirements D3D12Requirements()
     {
         var functions = FunctionsFor(XrExtensions.D3D12);
+        requirementsAsked[(int)GraphicsApi.D3D12] = true;
         var requirements = new GraphicsRequirementsD3D12KHR { Type = StructureType.GraphicsRequirementsD3D12KHR };
         XrException.ThrowIfFailed(functions.GetD3D12GraphicsRequirementsKHR(Instance.Handle, Id, &requirements), "xrGetD3D12GraphicsRequirementsKHR");
         return new GraphicsRequirements(CombineLuid(requirements.AdapterLuid), (uint)requirements.MinFeatureLevel, 0, 0);
@@ -85,6 +88,7 @@ public sealed unsafe class XrSystem
     public GraphicsRequirements VulkanRequirements()
     {
         var functions = FunctionsFor(XrExtensions.Vulkan2);
+        requirementsAsked[(int)GraphicsApi.Vulkan] = true;
         var requirements = new GraphicsRequirementsVulkan2KHR { Type = StructureType.GraphicsRequirementsVulkan2KHR };
         XrException.ThrowIfFailed(functions.GetVulkanGraphicsRequirements2KHR(Instance.Handle, Id, &requirements), "xrGetVulkanGraphicsRequirements2KHR");
         return new GraphicsRequirements(0, 0, requirements.MinApiVersionSupported, requirements.MaxApiVersionSupported);
@@ -140,6 +144,66 @@ public sealed unsafe class XrSystem
         XrException.ThrowIfFailed(functions.CreateVulkanDeviceKHR(Instance.Handle, &info, &device, &vulkanResult), "xrCreateVulkanDeviceKHR");
         vkDevice = device;
         return vulkanResult;
+    }
+
+    /// <summary>
+    /// Makes a session on the graphics device. The runtime wants the program to have asked for the API's requirements first; when it has not,
+    /// this does. Throws <see cref="InvalidOperationException"/> unless the instance enabled the binding's extension.
+    /// </summary>
+    public XrSession CreateSession(GraphicsBinding binding)
+    {
+        var functions = FunctionsFor(binding.Extension);
+        if (!requirementsAsked[(int)binding.Api])
+            AskRequirements(binding.Api);
+
+        var info = new SessionCreateInfo { Type = StructureType.SessionCreateInfo, SystemId = Id };
+        var d3d11 = new GraphicsBindingD3D11KHR { Type = StructureType.GraphicsBindingD3D11KHR, Device = (void*)binding.Device };
+        var d3d12 = new GraphicsBindingD3D12KHR { Type = StructureType.GraphicsBindingD3D12KHR, Device = (void*)binding.Device, Queue = (void*)binding.Queue };
+        var vulkan = new GraphicsBindingVulkan2KHR
+        {
+            Type = StructureType.GraphicsBindingVulkan2KHR,
+            Instance = binding.Instance,
+            PhysicalDevice = binding.PhysicalDevice,
+            Device = binding.Device,
+            QueueFamilyIndex = binding.QueueFamily,
+            QueueIndex = binding.QueueIndex,
+        };
+        info.Next = binding.Api switch
+        {
+            GraphicsApi.D3D11 => (void*)&d3d11,
+            GraphicsApi.D3D12 => (void*)&d3d12,
+            _ => (void*)&vulkan,
+        };
+
+        ulong handle;
+        XrException.ThrowIfFailed(functions.CreateSession(Instance.Handle, &info, &handle), "xrCreateSession");
+        try
+        {
+            var session = new XrSession(this, binding, handle);
+            Instance.Adopt(session);
+            return session;
+        }
+        catch
+        {
+            functions.DestroySession(handle);
+            throw;
+        }
+    }
+
+    private void AskRequirements(GraphicsApi api)
+    {
+        switch (api)
+        {
+            case GraphicsApi.D3D11:
+                D3D11Requirements();
+                break;
+            case GraphicsApi.D3D12:
+                D3D12Requirements();
+                break;
+            default:
+                VulkanRequirements();
+                break;
+        }
     }
 
     private XrFunctions FunctionsFor(string extension)
