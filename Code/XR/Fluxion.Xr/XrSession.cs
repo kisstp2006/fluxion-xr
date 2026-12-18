@@ -220,10 +220,17 @@ public sealed unsafe class XrSession : IDisposable
         return Track(functions.BeginFrame(Handle, &info));
     }
 
-    /// <summary>Shows <see cref="Layers"/>. The display time is the one <see cref="WaitFrame"/> predicted for the frame.</summary>
+    /// <summary>
+    /// Shows <see cref="Layers"/>. The display time is the one <see cref="WaitFrame"/> predicted for the frame. A layer that names a
+    /// swapchain or space that was disposed since the layer was added makes this answer <see cref="XrResult.ErrorHandleInvalid"/>
+    /// without calling the runtime; <see cref="XrFrameLayers.Clear"/> and add the layers again.
+    /// </summary>
     public XrResult EndFrame(long displayTime, EnvironmentBlendMode blendMode)
     {
         var functions = Functions;
+        // A layer that names a swapchain or space disposed since it was added is not shown: the runtime is not asked about a dead handle.
+        if (Layers.NamesADisposedObject())
+            return XrResult.ErrorHandleInvalid;
         var info = new FrameEndInfo
         {
             Type = StructureType.FrameEndInfo,

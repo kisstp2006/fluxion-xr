@@ -340,6 +340,7 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult EndFrame(ulong session, FrameEndInfo* info)
     {
+        SimulatedRuntime.Current!.EndFrameCalls++;
         var simulatedSession = FindSession(session);
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;

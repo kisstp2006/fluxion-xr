@@ -50,6 +50,7 @@ internal static class Program
         ("Frame", "AQuadKeepsItsPlace", FrameTest.AQuadKeepsItsPlace),
         ("Frame", "TheOrderIsKept", FrameTest.TheOrderIsKept),
         ("Frame", "TheRuntimeRefusesWhatTheLibraryAllows", FrameTest.TheRuntimeRefusesWhatTheLibraryAllows),
+        ("Frame", "ALayerNeverNamesADeadObject", FrameTest.ALayerNeverNamesADeadObject),
         ("Frame", "ASteadyFrameAllocatesNothing", FrameTest.ASteadyFrameAllocatesNothing),
         ("Frame", "ALostSessionNeverThrowsInAFrame", FrameTest.ALostSessionNeverThrowsInAFrame),
         ("Frame", "ALossTheSessionWasToldOfIsNoDifferent", FrameTest.ALossTheSessionWasToldOfIsNoDifferent),

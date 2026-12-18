@@ -9,6 +9,8 @@ public sealed unsafe class XrSpace : IDisposable
 {
     private bool disposed;
 
+    internal bool IsDisposed => disposed;
+
     internal XrSpace(XrSession session, ulong handle, ReferenceSpaceType? type)
     {
         Session = session;

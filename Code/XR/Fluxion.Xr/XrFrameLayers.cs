@@ -16,8 +16,13 @@ public sealed unsafe class XrFrameLayers
     /// <summary>The most views one projection layer can have.</summary>
     internal const int MaxViewsPerProjection = 4;
 
+    /// <summary>The colour and the depth image of a view.</summary>
+    private const int ImagesPerView = 2;
+
     private readonly int capacity;
     private readonly bool depthEnabled;
+    private readonly XrSpace?[] spaces;
+    private readonly XrSwapchain?[] swapchains;
     private void* memory;
     private readonly CompositionLayerBaseHeader** pointers;
     private readonly CompositionLayerProjection* projections;
@@ -29,6 +34,8 @@ public sealed unsafe class XrFrameLayers
     {
         this.capacity = capacity;
         this.depthEnabled = depthEnabled;
+        spaces = new XrSpace?[capacity];
+        swapchains = new XrSwapchain?[capacity * MaxViewsPerProjection * ImagesPerView];
 
         var viewCount = capacity * MaxViewsPerProjection;
         var size = capacity * (sizeof(CompositionLayerBaseHeader*) + sizeof(CompositionLayerProjection) + sizeof(CompositionLayerQuad))
@@ -50,7 +57,26 @@ public sealed unsafe class XrFrameLayers
     internal CompositionLayerBaseHeader** Pointers => pointers;
 
     /// <summary>Takes every layer out, for the next frame.</summary>
-    public void Clear() => Count = 0;
+    public void Clear()
+    {
+        Count = 0;
+        Array.Clear(spaces);
+        Array.Clear(swapchains);
+    }
+
+    /// <summary>Whether a layer names a space or a swapchain that was disposed since the layer was added.</summary>
+    internal bool NamesADisposedObject()
+    {
+        for (var layer = 0; layer < Count; layer++)
+        {
+            if (spaces[layer]!.IsDisposed)
+                return true;
+            for (var slot = layer * MaxViewsPerProjection * ImagesPerView; slot < (layer + 1) * MaxViewsPerProjection * ImagesPerView; slot++)
+                if (swapchains[slot]?.IsDisposed == true)
+                    return true;
+        }
+        return false;
+    }
 
     /// <summary>
     /// Adds a layer that shows the world from the eyes: one entry of <paramref name="views"/> for each view. Throws
@@ -73,6 +99,11 @@ public sealed unsafe class XrFrameLayers
         }
 
         var first = Count * MaxViewsPerProjection;
+        for (var index = 0; index < views.Length; index++)
+        {
+            swapchains[(first + index) * ImagesPerView] = views[index].Color.Swapchain;
+            swapchains[(first + index) * ImagesPerView + 1] = views[index].Depth.Swapchain;
+        }
         for (var index = 0; index < views.Length; index++)
         {
             ref readonly var view = ref views[index];
@@ -108,6 +139,7 @@ public sealed unsafe class XrFrameLayers
             ViewCount = (uint)views.Length,
             Views = projectionViews + first,
         };
+        spaces[Count] = space;
         pointers[Count++] = (CompositionLayerBaseHeader*)layer;
     }
 
@@ -132,6 +164,8 @@ public sealed unsafe class XrFrameLayers
             Pose = pose,
             Size = new Extent2Df { Width = size.X, Height = size.Y },
         };
+        spaces[Count] = space;
+        swapchains[Count * MaxViewsPerProjection * ImagesPerView] = image.Swapchain;
         pointers[Count++] = (CompositionLayerBaseHeader*)layer;
     }
 

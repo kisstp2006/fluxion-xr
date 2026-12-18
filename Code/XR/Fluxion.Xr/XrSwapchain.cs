@@ -16,6 +16,8 @@ public sealed unsafe class XrSwapchain : IDisposable
     private readonly nint[] images;
     private bool disposed;
 
+    internal bool IsDisposed => disposed;
+
     internal XrSwapchain(XrSession session, ulong handle, SwapchainDesc desc, nint[] images)
     {
         Session = session;

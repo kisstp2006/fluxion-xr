@@ -73,6 +73,9 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// </summary>
     public Posef Head { get; set; } = new() { Orientation = Quaternion.Identity, Position = new Vector3(0f, StandingEyeHeight, 0f) };
 
+    /// <summary>How many times <c>xrEndFrame</c> reached the runtime, accepted or not: a program that checks its layers first does not add to it.</summary>
+    public int EndFrameCalls { get; internal set; }
+
     /// <summary>What the last <c>xrEndFrame</c> showed. The same object is kept up to date: read it before the next frame ends.</summary>
     public SimulatedFrame LastFrame { get; } = new();
 

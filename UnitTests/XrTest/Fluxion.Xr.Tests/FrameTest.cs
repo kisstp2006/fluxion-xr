@@ -275,6 +275,48 @@ internal static unsafe class FrameTest
         Test.Int(rig.Simulated.LastFrame.LayerCount, SimulatedFrame.MaxLayers);
     }
 
+
+    public static void ALayerNeverNamesADeadObject()
+    {
+        using var rig = new Rig(quad: true);
+        var session = rig.Session;
+        var image = new SwapchainSubImage { Swapchain = rig.Quad, Rect = new Rect2Di { Extent = new Extent2Di { Width = QuadWidth, Height = QuadHeight } } };
+        var hud = new Posef { Orientation = Quaternion.Identity, Position = new Vector3(0f, 0f, -1f) };
+
+        // A quad that stays in the frame from one frame to the next.
+        session.Layers.Clear();
+        session.Layers.AddQuad(rig.Local, image, hud, Vector2.One);
+        Test.Bool(session.WaitFrame(out var state) == XrResult.Success && session.BeginFrame() == XrResult.Success);
+        Test.Bool(Draw(rig.Quad!) == XrResult.Success);
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.Success);
+
+        // The swapchain is made again, say for a new resolution: the old quad names a dead handle and must not reach the runtime.
+        rig.Quad!.Dispose();
+        Test.Bool(session.WaitFrame(out state) == XrResult.Success && session.BeginFrame() == XrResult.Success);
+        var calls = rig.Simulated.EndFrameCalls;
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.ErrorHandleInvalid);
+        Test.Int(rig.Simulated.EndFrameCalls, calls);
+
+        // Taking the layer out lets the frame through again; so does a layer of the new swapchain.
+        session.Layers.Clear();
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.Success);
+
+        // The same for a space.
+        using var space = session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
+        using var swapchain = session.CreateSwapchain(new SwapchainDesc { Format = ColorFormat, Width = 64, Height = 64 });
+        var small = new SwapchainSubImage { Swapchain = swapchain, Rect = new Rect2Di { Extent = new Extent2Di { Width = 64, Height = 64 } } };
+        session.Layers.AddQuad(space, small, hud, Vector2.One);
+        space.Dispose();
+        Test.Bool(session.WaitFrame(out state) == XrResult.Success && session.BeginFrame() == XrResult.Success);
+        Test.Bool(Draw(swapchain) == XrResult.Success);
+        calls = rig.Simulated.EndFrameCalls;
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.ErrorHandleInvalid);
+        Test.Int(rig.Simulated.EndFrameCalls, calls);
+        session.Layers.Clear();
+        session.Layers.AddQuad(rig.Local, small, hud, Vector2.One);
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.Success);
+    }
+
     public static void ASteadyFrameAllocatesNothing()
     {
         using var rig = new Rig();
