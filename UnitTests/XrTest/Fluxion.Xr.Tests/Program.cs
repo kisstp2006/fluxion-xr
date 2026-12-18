@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Runs the OpenXR binding's tests without a headset. Arguments are filters: a test runs when its "group/name" holds one of them, or
+// every test when there are none. "--layout <file>" names the file the layout test reads.
+using System.Diagnostics;
+
+namespace Fluxion.Xr.Tests;
+
+internal static class Program
+{
+    private static readonly (string Group, string Name, Action Run)[] Tests =
+    [
+        ("Runtime", "ManifestNamesTheLibrary", RuntimeTest.ManifestNamesTheLibrary),
+        ("Runtime", "ManifestRefusals", RuntimeTest.ManifestRefusals),
+        ("Runtime", "EnvironmentWins", RuntimeTest.EnvironmentWins),
+        ("Runtime", "AMissingLibraryIsAReason", RuntimeTest.AMissingLibraryIsAReason),
+        ("Runtime", "NegotiationAcceptsVersionOne", RuntimeTest.NegotiationAcceptsVersionOne),
+        ("Runtime", "NegotiationRefusals", RuntimeTest.NegotiationRefusals),
+        ("Runtime", "TheInstalledRuntimeNegotiates", RuntimeTest.TheInstalledRuntimeNegotiates),
+    ];
+
+    private static int Main(string[] arguments)
+    {
+        var filters = new List<string>();
+        for (var index = 0; index < arguments.Length; index++)
+        {
+            if (arguments[index] == "--layout" && index + 1 < arguments.Length)
+                Test.LayoutFile = arguments[++index];
+            else
+                filters.Add(arguments[index]);
+        }
+
+        var ran = 0;
+        var failedTests = 0;
+        var clock = Stopwatch.StartNew();
+        foreach (var (group, name, run) in Tests)
+        {
+            var fullName = $"{group}/{name}";
+            if (filters.Count != 0 && !filters.Any(filter => fullName.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            ran++;
+            var failuresBefore = Test.Failures;
+            try
+            {
+                run();
+            }
+            catch (SkipException skip)
+            {
+                Test.CountSkip();
+                Console.WriteLine($"SKIP {fullName}: {skip.Message}");
+            }
+            catch (Exception exception)
+            {
+                Test.Fail($"{fullName} threw {exception}");
+            }
+            if (Test.Failures != failuresBefore)
+            {
+                failedTests++;
+                Console.WriteLine($"FAIL {fullName}");
+            }
+        }
+        Console.WriteLine($"{ran - failedTests} of {ran} tests passed, {Test.Checks} checks, {Test.Failures} failed, {Test.Skips} skipped, in {clock.Elapsed.TotalSeconds:F2} s");
+        return failedTests == 0 && ran != 0 ? 0 : 1;
+    }
+}

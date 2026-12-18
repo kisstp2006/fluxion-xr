@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: BSD-3-Clause
+using System.Runtime.InteropServices;
+
+namespace Fluxion.Xr.Native;
+
+/// <summary>The tag at the start of each structure of the loader-to-runtime handshake, which says which one it is.</summary>
+public enum LoaderInterfaceStructs
+{
+    Uninitialized = 0,
+    LoaderInfo = 1,
+    RuntimeRequest = 3,
+}
+
+/// <summary>What the loader offers a runtime: the interface and API versions it can work with.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NegotiateLoaderInfo
+{
+    public LoaderInterfaceStructs StructType;
+    public uint StructVersion;
+    public nuint StructSize;
+    public uint MinInterfaceVersion;
+    public uint MaxInterfaceVersion;
+    public ulong MinApiVersion;
+    public ulong MaxApiVersion;
+}
+
+/// <summary>What the runtime answers: the interface version and API version it chose, and its <c>xrGetInstanceProcAddr</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public struct NegotiateRuntimeRequest
+{
+    public LoaderInterfaceStructs StructType;
+    public uint StructVersion;
+    public nuint StructSize;
+    public uint RuntimeInterfaceVersion;
+    public ulong RuntimeApiVersion;
+    public nint GetInstanceProcAddr;
+}
