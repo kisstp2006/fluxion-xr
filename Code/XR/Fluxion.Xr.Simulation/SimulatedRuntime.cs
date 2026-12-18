@@ -28,12 +28,21 @@ public sealed unsafe class SimulatedRuntime : IDisposable
 
     private const double NanosecondsPerSecond = 1e9;
 
+    /// <summary>Where a hand starts: at this height in metres, this far to its side and this far in front of the head.</summary>
+    private const float HandHeight = 1.2f;
+    private const float HandSideOffset = 0.2f;
+    private const float HandForwardOffset = -0.3f;
+
     private static SimulatedRuntime? current;
 
     private readonly object extensionsLock = new();
     private string? extensionToAddAfterCount;
     private readonly List<string> destroyed = [];
     private long time;
+    private readonly Dictionary<string, SimulatedInput> inputs = [];
+    private readonly Posef[] grips = new Posef[2];
+    private readonly Posef[] aims = new Posef[2];
+    private readonly (long Duration, float Frequency, float Amplitude)?[] haptics = new (long, float, float)?[2];
 
     /// <summary>Makes the simulated runtime. Throws <see cref="InvalidOperationException"/> while another one lives.</summary>
     public SimulatedRuntime(SimulatedHeadset headset) : this(headset, new PlaceholderImages())
@@ -47,6 +56,11 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         ArgumentNullException.ThrowIfNull(images);
         Headset = headset;
         Images = images;
+        for (var hand = 0; hand < 2; hand++)
+        {
+            var side = hand == 0 ? -HandSideOffset : HandSideOffset;
+            grips[hand] = aims[hand] = new Posef { Orientation = Quaternion.Identity, Position = new Vector3(side, HandHeight, HandForwardOffset) };
+        }
         Extensions = [XrExtensions.D3D11, XrExtensions.D3D12, XrExtensions.Vulkan2, XrExtensions.Depth, XrExtensions.RefreshRate, XrExtensions.TouchPlus];
         if (Interlocked.CompareExchange(ref current, this, null) != null)
             throw new InvalidOperationException("A simulated runtime already exists: dispose it before making another.");
@@ -79,6 +93,34 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// <summary>What the last <c>xrEndFrame</c> showed. The same object is kept up to date: read it before the next frame ends.</summary>
     public SimulatedFrame LastFrame { get; } = new();
 
+    /// <summary>How many times <c>xrCreateActionSet</c> and <c>xrCreateAction</c> reached the runtime, whatever they answered.</summary>
+    public int ActionCreateCalls { get; internal set; }
+
+    /// <summary>
+    /// Puts a hand where the test wants it in the room: the grip pose is where the controller is held, the aim pose where it points. The
+    /// action spaces bound to the hand's grip and aim paths are located there the next time they are asked for.
+    /// </summary>
+    public void SetHand(bool left, Posef grip, Posef aim)
+    {
+        grips[HandIndex(left)] = grip;
+        aims[HandIndex(left)] = aim;
+    }
+
+    /// <summary>Sets what a button or other boolean input of the controllers reads, such as <c>/user/hand/left/input/x/click</c>.</summary>
+    public void SetInput(string path, bool value) => InputAt(path).Set(value);
+
+    /// <summary>Sets what a trigger or other float input reads, such as <c>/user/hand/right/input/trigger/value</c>.</summary>
+    public void SetInput(string path, float value) => InputAt(path).Set(value);
+
+    /// <summary>Sets what a thumbstick or other two-axis input reads, such as <c>/user/hand/left/input/thumbstick</c>.</summary>
+    public void SetInput(string path, Vector2 value) => InputAt(path).Set(value);
+
+    /// <summary>
+    /// The buzz the runtime last was asked to make on a hand, with its duration in nanoseconds, frequency in hertz and amplitude; null
+    /// when none was asked for or it was stopped since.
+    /// </summary>
+    public (long Duration, float Frequency, float Amplitude)? LastHaptic(bool left) => haptics[HandIndex(left)];
+
     /// <summary>Whether a headset is connected. While it is not, <c>xrGetSystem</c> answers <see cref="XrResult.ErrorFormFactorUnavailable"/>.</summary>
     public bool HeadsetConnected { get; set; } = true;
 
@@ -86,6 +128,28 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     public List<string> Extensions { get; }
 
     internal HandleTable Handles { get; } = new();
+
+    internal Posef Grip(int hand) => grips[hand];
+
+    internal Posef Aim(int hand) => aims[hand];
+
+    internal void SetHaptic(int hand, (long Duration, float Frequency, float Amplitude)? haptic) => haptics[hand] = haptic;
+
+    /// <summary>The input of a path, made on first use so that a binding made before the test sets it reads it afterwards.</summary>
+    internal SimulatedInput InputAt(string path)
+    {
+        lock (inputs)
+        {
+            if (inputs.TryGetValue(path, out var input))
+                return input;
+            // Only a path that is new is checked, which keeps the calls that move an input from allocating.
+            if (!XrPaths.IsValid(path, out var rule))
+                throw new ArgumentException($"\"{path}\" is not an OpenXR path: {rule}", nameof(path));
+            return inputs[path] = new SimulatedInput();
+        }
+    }
+
+    private static int HandIndex(bool left) => left ? 0 : 1;
 
     /// <summary>How many instances are alive: made and not yet destroyed.</summary>
     public int LiveInstanceCount => Handles.All<SimulatedInstance>().Count();

@@ -286,8 +286,15 @@ internal static unsafe partial class Entry
             return XrResult.ErrorTimeInvalid;
 
         var head = runtime.Head;
+        if (!simulatedSpace.TryWorldPose(head, out var spacePose) || !simulatedBase.TryWorldPose(head, out var basePose))
+        {
+            // A space that follows nothing is not located, which is an answer and not a failure.
+            location->LocationFlags = SpaceLocationFlags.None;
+            location->Pose = Posef.Identity;
+            return XrResult.Success;
+        }
         location->LocationFlags = FullyTracked;
-        location->Pose = Poses.Compose(Poses.Invert(simulatedBase.WorldPose(head)), simulatedSpace.WorldPose(head));
+        location->Pose = Poses.Compose(Poses.Invert(basePose), spacePose);
         return XrResult.Success;
     }
 

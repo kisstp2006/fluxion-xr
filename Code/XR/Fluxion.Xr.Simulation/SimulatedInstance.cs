@@ -19,6 +19,9 @@ internal readonly struct SimulatedEvent
     internal static SimulatedEvent StateChanged(ulong session, SessionState state, long time)
         => new() { Type = StructureType.EventDataSessionStateChanged, Session = session, State = state, Time = time };
 
+    internal static SimulatedEvent InteractionProfileChanged(ulong session)
+        => new() { Type = StructureType.EventDataInteractionProfileChanged, Session = session };
+
     internal static SimulatedEvent InstanceLossPending(long time) => new() { Type = StructureType.EventDataInstanceLossPending, Time = time };
 
     internal static SimulatedEvent RefreshRateChanged(float from, float to)
@@ -39,6 +42,9 @@ internal readonly struct SimulatedEvent
                 stateChanged->Session = Session;
                 stateChanged->State = State;
                 stateChanged->Time = Time;
+                break;
+            case StructureType.EventDataInteractionProfileChanged:
+                ((EventDataInteractionProfileChanged*)buffer)->Session = Session;
                 break;
             case StructureType.EventDataInstanceLossPending:
                 ((EventDataInstanceLossPending*)buffer)->LossTime = Time;

@@ -540,7 +540,7 @@ internal static unsafe class FrameTest
     }
 
     // The whole loop of one frame. It stops at the first call that fails and gives its result.
-    private static XrResult RunFrame(Rig rig, Span<ProjectionView> views, out FrameState state, bool depth = false, bool quad = false)
+    internal static XrResult RunFrame(Rig rig, Span<ProjectionView> views, out FrameState state, bool depth = false, bool quad = false)
     {
         var session = rig.Session;
         var result = session.WaitFrame(out state);
@@ -600,7 +600,7 @@ internal static unsafe class FrameTest
 
     // A running, focused session on Direct3D 12 with a Local space and a colour swapchain for each eye, and, when asked, a depth
     // swapchain for each eye and one for a quad.
-    private sealed class Rig : IDisposable
+    internal sealed class Rig : IDisposable
     {
         public Rig(bool depth = false, bool quad = false)
         {

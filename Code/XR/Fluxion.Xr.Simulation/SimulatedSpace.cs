@@ -17,8 +17,37 @@ internal sealed class SimulatedSpace(SimulatedSession session, ReferenceSpaceTyp
     /// <summary>Where the space's origin is in the runtime's own space of its kind.</summary>
     internal Posef Pose { get; } = pose;
 
-    /// <summary>Where the space is in the world, given where the head is.</summary>
-    internal Posef WorldPose(Posef head) => Kind == ReferenceSpaceType.View ? Poses.Compose(head, Pose) : Pose;
+    /// <summary>The pose action the space follows, or null for a reference space.</summary>
+    internal SimulatedAction? Action { get; init; }
+
+    /// <summary>For an action space: which of the action's subaction slots it follows, 0 for any.</summary>
+    internal int Slot { get; init; }
+
+    /// <summary>Where the space is in the world, given where the head is; where a space that is not tracked is gives its own pose.</summary>
+    internal Posef WorldPose(Posef head) => TryWorldPose(head, out var world) ? world : Pose;
+
+    /// <summary>
+    /// Where the space is in the world, given where the head is. An action space follows the grip or aim pose of the hand its action
+    /// is bound to, and is not tracked, answering false, while nothing is bound.
+    /// </summary>
+    internal bool TryWorldPose(Posef head, out Posef world)
+    {
+        world = Pose;
+        if (Action == null)
+        {
+            world = Kind == ReferenceSpaceType.View ? Poses.Compose(head, Pose) : Pose;
+            return true;
+        }
+        foreach (var binding in Action.Bindings)
+        {
+            if (binding.Pose == HandPose.None || binding.Hand < 0 || !binding.InSlot(Slot))
+                continue;
+            var runtime = SimulatedRuntime.Current!;
+            world = Poses.Compose(binding.Pose == HandPose.Grip ? runtime.Grip(binding.Hand) : runtime.Aim(binding.Hand), Pose);
+            return true;
+        }
+        return false;
+    }
 }
 
 /// <summary>The arithmetic of poses: a pose is a rotation followed by a move.</summary>

@@ -54,6 +54,21 @@ internal static unsafe partial class Entry
         new("xrEnumerateDisplayRefreshRatesFB", (nint)(delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)&EnumerateDisplayRefreshRates, XrExtensions.RefreshRate),
         new("xrGetDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float*, XrResult>)&GetDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrRequestDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float, XrResult>)&RequestDisplayRefreshRate, XrExtensions.RefreshRate),
+        new("xrCreateActionSet", (nint)(delegate* unmanaged<ulong, ActionSetCreateInfo*, ulong*, XrResult>)&CreateActionSet),
+        new("xrDestroyActionSet", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroyActionSet),
+        new("xrCreateAction", (nint)(delegate* unmanaged<ulong, ActionCreateInfo*, ulong*, XrResult>)&CreateAction),
+        new("xrDestroyAction", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroyAction),
+        new("xrSuggestInteractionProfileBindings", (nint)(delegate* unmanaged<ulong, InteractionProfileSuggestedBinding*, XrResult>)&SuggestInteractionProfileBindings),
+        new("xrAttachSessionActionSets", (nint)(delegate* unmanaged<ulong, SessionActionSetsAttachInfo*, XrResult>)&AttachSessionActionSets),
+        new("xrGetCurrentInteractionProfile", (nint)(delegate* unmanaged<ulong, ulong, InteractionProfileState*, XrResult>)&GetCurrentInteractionProfile),
+        new("xrSyncActions", (nint)(delegate* unmanaged<ulong, ActionsSyncInfo*, XrResult>)&SyncActions),
+        new("xrGetActionStateBoolean", (nint)(delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateBoolean*, XrResult>)&GetActionStateBoolean),
+        new("xrGetActionStateFloat", (nint)(delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateFloat*, XrResult>)&GetActionStateFloat),
+        new("xrGetActionStateVector2f", (nint)(delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateVector2f*, XrResult>)&GetActionStateVector2f),
+        new("xrGetActionStatePose", (nint)(delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStatePose*, XrResult>)&GetActionStatePose),
+        new("xrCreateActionSpace", (nint)(delegate* unmanaged<ulong, ActionSpaceCreateInfo*, ulong*, XrResult>)&CreateActionSpace),
+        new("xrApplyHapticFeedback", (nint)(delegate* unmanaged<ulong, HapticActionInfo*, HapticBaseHeader*, XrResult>)&ApplyHapticFeedback),
+        new("xrStopHapticFeedback", (nint)(delegate* unmanaged<ulong, HapticActionInfo*, XrResult>)&StopHapticFeedback),
         new("xrGetSystemProperties", (nint)(delegate* unmanaged<ulong, ulong, SystemProperties*, XrResult>)&GetSystemProperties),
         new("xrEnumerateViewConfigurationViews", (nint)(delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, Native.ViewConfigurationView*, XrResult>)&EnumerateViewConfigurationViews),
         new("xrEnumerateEnvironmentBlendModes", (nint)(delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult>)&EnumerateEnvironmentBlendModes),
@@ -187,6 +202,11 @@ internal static unsafe partial class Entry
         // The runtime takes the instance's sessions with it, as the specification has it.
         foreach (var session in runtime.Handles.All<SimulatedSession>().Where(session => session.Instance == simulatedInstance).ToList())
             runtime.Handles.Remove(session);
+        // So do its action sets, and their actions.
+        foreach (var action in runtime.Handles.All<SimulatedAction>().Where(action => action.Set.Instance == simulatedInstance).ToList())
+            runtime.Handles.Remove(action);
+        foreach (var set in runtime.Handles.All<SimulatedActionSet>().Where(set => set.Instance == simulatedInstance).ToList())
+            runtime.Handles.Remove(set);
         runtime.Handles.Remove(simulatedInstance);
         return XrResult.Success;
     }

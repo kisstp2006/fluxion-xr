@@ -113,6 +113,58 @@ public sealed unsafe class XrInstance : IDisposable
         return handle;
     }
 
+    /// <summary>
+    /// Makes an action set. Both names are checked before the runtime is asked: the name must use lower case ASCII letters, digits, '-',
+    /// '_' and '.' only, and be no longer than 63 bytes; the localized name, which the user sees, must not be empty and must be no longer
+    /// than 127 bytes in UTF-8. Throws <see cref="ArgumentException"/> naming the rule that is broken. A higher
+    /// <paramref name="priority"/> wins when two synced sets bind the same input.
+    /// </summary>
+    public XrActionSet CreateActionSet(string name, string localizedName, uint priority = 0)
+    {
+        var functions = Functions;
+        ActionNames.ThrowIfInvalid(name, Limits.MaxActionSetNameSize, "an action set name", nameof(name));
+        ActionNames.ThrowIfInvalidLocalized(localizedName, Limits.MaxLocalizedActionSetNameSize, "an action set's localized name", nameof(localizedName));
+        var info = new ActionSetCreateInfo { Type = StructureType.ActionSetCreateInfo, Priority = priority };
+        Utf8Text.Write(info.ActionSetName, Limits.MaxActionSetNameSize, name, nameof(name));
+        Utf8Text.Write(info.LocalizedActionSetName, Limits.MaxLocalizedActionSetNameSize, localizedName, nameof(localizedName));
+        ulong handle;
+        XrException.ThrowIfFailed(functions.CreateActionSet(Handle, &info, &handle), "xrCreateActionSet");
+        var set = new XrActionSet(this, handle, name);
+        Adopt(set);
+        return set;
+    }
+
+    /// <summary>
+    /// Suggests what the actions are bound to on one kind of controller. A later suggestion for the same kind replaces an earlier one. The
+    /// runtime uses the suggestions for the controllers it has and ignores the rest. Suggestions come before the actions' sets are
+    /// attached to a session: after that the runtime answers <see cref="XrResult.ErrorActionsetsAlreadyAttached"/>. Throws
+    /// <see cref="ArgumentException"/> for a path that breaks the rules of paths, and <see cref="XrException"/> when the runtime refuses.
+    /// </summary>
+    public void SuggestBindings(string interactionProfile, ReadOnlySpan<ActionBinding> bindings)
+    {
+        var functions = Functions;
+        var profile = StringToPath(interactionProfile);
+        var native = new ActionSuggestedBinding[bindings.Length];
+        for (var index = 0; index < bindings.Length; index++)
+        {
+            var action = bindings[index].Action ?? throw new ArgumentException("A binding names no action.", nameof(bindings));
+            if (action.Set.Instance != this)
+                throw new ArgumentException($"The action \"{action.Name}\" belongs to another instance.", nameof(bindings));
+            native[index] = new ActionSuggestedBinding { Action = action.LiveHandle, Binding = StringToPath(bindings[index].Path) };
+        }
+        fixed (ActionSuggestedBinding* suggested = native)
+        {
+            var info = new InteractionProfileSuggestedBinding
+            {
+                Type = StructureType.InteractionProfileSuggestedBinding,
+                InteractionProfile = profile,
+                CountSuggestedBindings = (uint)native.Length,
+                SuggestedBindings = suggested,
+            };
+            XrException.ThrowIfFailed(functions.SuggestInteractionProfileBindings(Handle, &info), "xrSuggestInteractionProfileBindings");
+        }
+    }
+
     /// <summary>The string of a path handle.</summary>
     public string PathToString(ulong path)
     {

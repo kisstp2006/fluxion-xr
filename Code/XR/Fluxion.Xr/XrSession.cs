@@ -12,6 +12,9 @@ namespace Fluxion.Xr;
 /// </summary>
 public sealed unsafe class XrSession : IDisposable
 {
+    /// <summary>The most action sets <see cref="SyncActions"/> takes at once.</summary>
+    public const int MaxActiveActionSets = 32;
+
     private readonly float[] refreshRates;
     private readonly long[] swapchainFormats;
     private readonly ReferenceSpaceType[] referenceSpaces;
@@ -172,6 +175,74 @@ public sealed unsafe class XrSession : IDisposable
         return space;
     }
 
+    /// <summary>
+    /// Gives the session the action sets it can read and drive, and fixes their bindings: the runtime picks the controllers' bindings
+    /// from the suggestions it has by now, and tells the program with an <see cref="XrEventKind.InteractionProfileChanged"/> event. It can
+    /// be done once. Throws <see cref="XrException"/> with <see cref="XrResult.ErrorActionsetsAlreadyAttached"/> the second time.
+    /// </summary>
+    public void AttachActionSets(ReadOnlySpan<XrActionSet> sets)
+    {
+        var functions = Functions;
+        var handles = new ulong[sets.Length];
+        for (var index = 0; index < sets.Length; index++)
+            handles[index] = HandleOf(sets[index]);
+        fixed (ulong* pointer = handles)
+        {
+            var info = new SessionActionSetsAttachInfo { Type = StructureType.SessionActionSetsAttachInfo, CountActionSets = (uint)handles.Length, ActionSets = pointer };
+            Check(functions.AttachSessionActionSets(Handle, &info), "xrAttachSessionActionSets");
+        }
+    }
+
+    /// <summary>
+    /// Reads the inputs of the sets given, for all hands, which the actions' states then show until the next sync. Call it once a frame.
+    /// Answers <see cref="XrResult.SessionNotFocused"/> while the session has no focus, and every state then reads inactive, and
+    /// <see cref="XrResult.ErrorActionsetNotAttached"/> for a set the session does not have. No more than
+    /// <see cref="MaxActiveActionSets"/> sets can be synced at once.
+    /// </summary>
+    public XrResult SyncActions(ReadOnlySpan<XrActionSet> active)
+    {
+        var functions = Functions;
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(active.Length, MaxActiveActionSets);
+        var native = stackalloc ActiveActionSet[MaxActiveActionSets];
+        for (var index = 0; index < active.Length; index++)
+            native[index] = new ActiveActionSet { ActionSet = HandleOf(active[index]), SubactionPath = XrConstants.NullPath };
+        var info = new ActionsSyncInfo { Type = StructureType.ActionsSyncInfo, CountActiveActionSets = (uint)active.Length, ActiveActionSets = native };
+        return Track(functions.SyncActions(Handle, &info));
+    }
+
+    /// <summary>
+    /// Makes a space that follows a pose action, such as the grip of a hand: <paramref name="poseInAction"/> is where the new space's
+    /// origin is in the action's own. <paramref name="subactionPath"/> picks a hand the action was made with, or
+    /// <see cref="XrConstants.NullPath"/> for any. The action's set must be attached. Throws <see cref="XrException"/> when the runtime
+    /// refuses, for an action that is not a pose action, for example.
+    /// </summary>
+    public XrSpace CreateActionSpace(XrAction action, ulong subactionPath, Posef poseInAction)
+    {
+        var functions = Functions;
+        ArgumentNullException.ThrowIfNull(action);
+        if (action.Set.Instance != System.Instance)
+            throw new ArgumentException("The action belongs to another instance than the session does.", nameof(action));
+        var info = new ActionSpaceCreateInfo { Type = StructureType.ActionSpaceCreateInfo, Action = action.LiveHandle, SubactionPath = subactionPath, PoseInActionSpace = poseInAction };
+        ulong handle;
+        Check(functions.CreateActionSpace(Handle, &info, &handle), "xrCreateActionSpace");
+        var space = new XrSpace(this, handle, null);
+        Adopt(space);
+        return space;
+    }
+
+    /// <summary>
+    /// The path of the interaction profile the runtime chose for a hand, such as the one of <see cref="XrPaths.RightHand"/>, or
+    /// <see cref="XrConstants.NullPath"/> while there is none: before the action sets are attached, or when no suggestion fits the
+    /// controller. The program is told when this changes.
+    /// </summary>
+    public ulong CurrentInteractionProfile(ulong topLevelPath)
+    {
+        var functions = Functions;
+        var state = new InteractionProfileState { Type = StructureType.InteractionProfileState };
+        Check(functions.GetCurrentInteractionProfile(Handle, topLevelPath, &state), "xrGetCurrentInteractionProfile");
+        return state.InteractionProfile;
+    }
+
     /// <summary>The size of the play area, when the runtime has a stage and knows its bounds.</summary>
     public bool TryGetStageBounds(out Vector2 size)
     {
@@ -322,6 +393,14 @@ public sealed unsafe class XrSession : IDisposable
 
     /// <summary>Lets go of a child that was disposed on its own.</summary>
     internal void Release(IDisposable child) => children.Remove(child);
+
+    private ulong HandleOf(XrActionSet set)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        if (set.Instance != System.Instance)
+            throw new ArgumentException($"The action set \"{set.Name}\" belongs to another instance than the session does.", nameof(set));
+        return set.LiveHandle;
+    }
 
     private void Check(XrResult result, string call)
     {

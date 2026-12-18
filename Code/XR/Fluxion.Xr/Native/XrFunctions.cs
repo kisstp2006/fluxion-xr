@@ -64,6 +64,22 @@ public sealed unsafe class XrFunctions
     public delegate* unmanaged<ulong, FrameEndInfo*, XrResult> EndFrame;
     public delegate* unmanaged<ulong, ViewLocateInfo*, ViewState*, uint, uint*, View*, XrResult> LocateViews;
 
+    public delegate* unmanaged<ulong, ActionSetCreateInfo*, ulong*, XrResult> CreateActionSet;
+    public delegate* unmanaged<ulong, XrResult> DestroyActionSet;
+    public delegate* unmanaged<ulong, ActionCreateInfo*, ulong*, XrResult> CreateAction;
+    public delegate* unmanaged<ulong, XrResult> DestroyAction;
+    public delegate* unmanaged<ulong, InteractionProfileSuggestedBinding*, XrResult> SuggestInteractionProfileBindings;
+    public delegate* unmanaged<ulong, SessionActionSetsAttachInfo*, XrResult> AttachSessionActionSets;
+    public delegate* unmanaged<ulong, ulong, InteractionProfileState*, XrResult> GetCurrentInteractionProfile;
+    public delegate* unmanaged<ulong, ActionsSyncInfo*, XrResult> SyncActions;
+    public delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateBoolean*, XrResult> GetActionStateBoolean;
+    public delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateFloat*, XrResult> GetActionStateFloat;
+    public delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateVector2f*, XrResult> GetActionStateVector2f;
+    public delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStatePose*, XrResult> GetActionStatePose;
+    public delegate* unmanaged<ulong, ActionSpaceCreateInfo*, ulong*, XrResult> CreateActionSpace;
+    public delegate* unmanaged<ulong, HapticActionInfo*, HapticBaseHeader*, XrResult> ApplyHapticFeedback;
+    public delegate* unmanaged<ulong, HapticActionInfo*, XrResult> StopHapticFeedback;
+
     // XR_KHR_D3D11_enable
     public delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D11KHR*, XrResult> GetD3D11GraphicsRequirementsKHR;
 
@@ -117,6 +133,21 @@ public sealed unsafe class XrFunctions
             BeginFrame = (delegate* unmanaged<ulong, FrameBeginInfo*, XrResult>)lookup.Required("xrBeginFrame"u8),
             EndFrame = (delegate* unmanaged<ulong, FrameEndInfo*, XrResult>)lookup.Required("xrEndFrame"u8),
             LocateViews = (delegate* unmanaged<ulong, ViewLocateInfo*, ViewState*, uint, uint*, View*, XrResult>)lookup.Required("xrLocateViews"u8),
+            CreateActionSet = (delegate* unmanaged<ulong, ActionSetCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateActionSet"u8),
+            DestroyActionSet = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroyActionSet"u8),
+            CreateAction = (delegate* unmanaged<ulong, ActionCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateAction"u8),
+            DestroyAction = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroyAction"u8),
+            SuggestInteractionProfileBindings = (delegate* unmanaged<ulong, InteractionProfileSuggestedBinding*, XrResult>)lookup.Required("xrSuggestInteractionProfileBindings"u8),
+            AttachSessionActionSets = (delegate* unmanaged<ulong, SessionActionSetsAttachInfo*, XrResult>)lookup.Required("xrAttachSessionActionSets"u8),
+            GetCurrentInteractionProfile = (delegate* unmanaged<ulong, ulong, InteractionProfileState*, XrResult>)lookup.Required("xrGetCurrentInteractionProfile"u8),
+            SyncActions = (delegate* unmanaged<ulong, ActionsSyncInfo*, XrResult>)lookup.Required("xrSyncActions"u8),
+            GetActionStateBoolean = (delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateBoolean*, XrResult>)lookup.Required("xrGetActionStateBoolean"u8),
+            GetActionStateFloat = (delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateFloat*, XrResult>)lookup.Required("xrGetActionStateFloat"u8),
+            GetActionStateVector2f = (delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStateVector2f*, XrResult>)lookup.Required("xrGetActionStateVector2f"u8),
+            GetActionStatePose = (delegate* unmanaged<ulong, ActionStateGetInfo*, ActionStatePose*, XrResult>)lookup.Required("xrGetActionStatePose"u8),
+            CreateActionSpace = (delegate* unmanaged<ulong, ActionSpaceCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateActionSpace"u8),
+            ApplyHapticFeedback = (delegate* unmanaged<ulong, HapticActionInfo*, HapticBaseHeader*, XrResult>)lookup.Required("xrApplyHapticFeedback"u8),
+            StopHapticFeedback = (delegate* unmanaged<ulong, HapticActionInfo*, XrResult>)lookup.Required("xrStopHapticFeedback"u8),
         };
 
         if (enabledExtensions.Contains(XrExtensions.D3D11))
