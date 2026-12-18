@@ -36,6 +36,7 @@ internal static class Test
     public static void Fail(string message, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => Check(false, message, file, line);
 
     /// <summary>Ends the running test as skipped, with the reason printed.</summary>
+    [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     public static void Skip(string why) => throw new SkipException(why);
 
     public static void CountSkip() => Skips++;

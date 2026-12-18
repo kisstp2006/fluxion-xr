@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: BSD-3-Clause
+
+namespace Fluxion.Xr.Native;
+
+/// <summary>
+/// The functions that need no instance: the runtime gives them out for a null instance handle.
+/// </summary>
+public sealed unsafe class XrGlobalFunctions
+{
+    public delegate* unmanaged<byte*, uint, uint*, ExtensionProperties*, XrResult> EnumerateInstanceExtensionProperties;
+    public delegate* unmanaged<InstanceCreateInfo*, ulong*, XrResult> CreateInstance;
+
+    /// <summary>Looks the functions up through the runtime's <c>xrGetInstanceProcAddr</c>.</summary>
+    public static XrGlobalFunctions Load(nint getInstanceProcAddr)
+    {
+        var lookup = new FunctionLookup(getInstanceProcAddr, XrConstants.NullHandle);
+        return new XrGlobalFunctions
+        {
+            EnumerateInstanceExtensionProperties = (delegate* unmanaged<byte*, uint, uint*, ExtensionProperties*, XrResult>)lookup.Required("xrEnumerateInstanceExtensionProperties"u8),
+            CreateInstance = (delegate* unmanaged<InstanceCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateInstance"u8),
+        };
+    }
+}
+
+/// <summary>
+/// The functions of one instance, looked up through <c>xrGetInstanceProcAddr</c> when the instance is made. A function of an extension
+/// is looked up only when its extension is enabled, and is null otherwise.
+/// </summary>
+public sealed unsafe class XrFunctions
+{
+    // The core functions.
+    public delegate* unmanaged<ulong, XrResult> DestroyInstance;
+    public delegate* unmanaged<ulong, InstanceProperties*, XrResult> GetInstanceProperties;
+    public delegate* unmanaged<ulong, EventDataBuffer*, XrResult> PollEvent;
+    public delegate* unmanaged<ulong, byte*, ulong*, XrResult> StringToPath;
+    public delegate* unmanaged<ulong, ulong, uint, uint*, byte*, XrResult> PathToString;
+    public delegate* unmanaged<ulong, SystemGetInfo*, ulong*, XrResult> GetSystem;
+    public delegate* unmanaged<ulong, ulong, SystemProperties*, XrResult> GetSystemProperties;
+    public delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, ViewConfigurationView*, XrResult> EnumerateViewConfigurationViews;
+    public delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult> EnumerateEnvironmentBlendModes;
+
+    // XR_KHR_D3D11_enable
+    public delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D11KHR*, XrResult> GetD3D11GraphicsRequirementsKHR;
+
+    // XR_KHR_D3D12_enable
+    public delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D12KHR*, XrResult> GetD3D12GraphicsRequirementsKHR;
+
+    // XR_KHR_vulkan_enable2
+    public delegate* unmanaged<ulong, ulong, GraphicsRequirementsVulkan2KHR*, XrResult> GetVulkanGraphicsRequirements2KHR;
+    public delegate* unmanaged<ulong, VulkanInstanceCreateInfoKHR*, nint*, int*, XrResult> CreateVulkanInstanceKHR;
+    public delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult> GetVulkanGraphicsDevice2KHR;
+    public delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult> CreateVulkanDeviceKHR;
+
+    /// <summary>Looks the instance's functions up, those of the extensions in <paramref name="enabledExtensions"/> included.</summary>
+    public static XrFunctions Load(nint getInstanceProcAddr, ulong instance, IReadOnlyCollection<string> enabledExtensions)
+    {
+        var lookup = new FunctionLookup(getInstanceProcAddr, instance);
+        var functions = new XrFunctions
+        {
+            DestroyInstance = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroyInstance"u8),
+            GetInstanceProperties = (delegate* unmanaged<ulong, InstanceProperties*, XrResult>)lookup.Required("xrGetInstanceProperties"u8),
+            PollEvent = (delegate* unmanaged<ulong, EventDataBuffer*, XrResult>)lookup.Required("xrPollEvent"u8),
+            StringToPath = (delegate* unmanaged<ulong, byte*, ulong*, XrResult>)lookup.Required("xrStringToPath"u8),
+            PathToString = (delegate* unmanaged<ulong, ulong, uint, uint*, byte*, XrResult>)lookup.Required("xrPathToString"u8),
+            GetSystem = (delegate* unmanaged<ulong, SystemGetInfo*, ulong*, XrResult>)lookup.Required("xrGetSystem"u8),
+            GetSystemProperties = (delegate* unmanaged<ulong, ulong, SystemProperties*, XrResult>)lookup.Required("xrGetSystemProperties"u8),
+            EnumerateViewConfigurationViews = (delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, ViewConfigurationView*, XrResult>)lookup.Required("xrEnumerateViewConfigurationViews"u8),
+            EnumerateEnvironmentBlendModes = (delegate* unmanaged<ulong, ulong, ViewConfigurationType, uint, uint*, EnvironmentBlendMode*, XrResult>)lookup.Required("xrEnumerateEnvironmentBlendModes"u8),
+        };
+
+        if (enabledExtensions.Contains(XrExtensions.D3D11))
+            functions.GetD3D11GraphicsRequirementsKHR = (delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D11KHR*, XrResult>)lookup.Required("xrGetD3D11GraphicsRequirementsKHR"u8);
+        if (enabledExtensions.Contains(XrExtensions.D3D12))
+            functions.GetD3D12GraphicsRequirementsKHR = (delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D12KHR*, XrResult>)lookup.Required("xrGetD3D12GraphicsRequirementsKHR"u8);
+        if (enabledExtensions.Contains(XrExtensions.Vulkan2))
+        {
+            functions.GetVulkanGraphicsRequirements2KHR = (delegate* unmanaged<ulong, ulong, GraphicsRequirementsVulkan2KHR*, XrResult>)lookup.Required("xrGetVulkanGraphicsRequirements2KHR"u8);
+            functions.CreateVulkanInstanceKHR = (delegate* unmanaged<ulong, VulkanInstanceCreateInfoKHR*, nint*, int*, XrResult>)lookup.Required("xrCreateVulkanInstanceKHR"u8);
+            functions.GetVulkanGraphicsDevice2KHR = (delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult>)lookup.Required("xrGetVulkanGraphicsDevice2KHR"u8);
+            functions.CreateVulkanDeviceKHR = (delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult>)lookup.Required("xrCreateVulkanDeviceKHR"u8);
+        }
+        return functions;
+    }
+}
+
+/// <summary>Asks a runtime's <c>xrGetInstanceProcAddr</c> for functions by name, for one instance or, with a null handle, for none.</summary>
+internal readonly unsafe struct FunctionLookup(nint getInstanceProcAddr, ulong instance)
+{
+    /// <summary>The function's address, or throws <see cref="XrException"/> for the call <c>xrGetInstanceProcAddr</c> when the runtime has no such function.</summary>
+    internal nint Required(ReadOnlySpan<byte> name)
+    {
+        // The name is a literal without its terminating zero, so it is copied with one.
+        Span<byte> terminated = stackalloc byte[name.Length + 1];
+        name.CopyTo(terminated);
+        nint function;
+        XrResult result;
+        fixed (byte* text = terminated)
+            result = ((delegate* unmanaged<ulong, byte*, nint*, XrResult>)getInstanceProcAddr)(instance, text, &function);
+        if (result < 0 || function == 0)
+            throw new XrException(result < 0 ? result : XrResult.ErrorFunctionUnsupported, $"xrGetInstanceProcAddr({System.Text.Encoding.UTF8.GetString(name)})");
+        return function;
+    }
+}

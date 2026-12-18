@@ -16,6 +16,16 @@ internal static class Program
         ("Runtime", "NegotiationAcceptsVersionOne", RuntimeTest.NegotiationAcceptsVersionOne),
         ("Runtime", "NegotiationRefusals", RuntimeTest.NegotiationRefusals),
         ("Runtime", "TheInstalledRuntimeNegotiates", RuntimeTest.TheInstalledRuntimeNegotiates),
+        ("Instance", "AnInstanceTakesTheExtensionsOffered", InstanceTest.AnInstanceTakesTheExtensionsOffered),
+        ("Instance", "TheSystemDescribesTheHeadset", InstanceTest.TheSystemDescribesTheHeadset),
+        ("Instance", "NoHeadsetIsAnAnswer", InstanceTest.NoHeadsetIsAnAnswer),
+        ("Instance", "RequirementsNameTheCard", InstanceTest.RequirementsNameTheCard),
+        ("Instance", "VulkanGoesThroughTheRuntime", InstanceTest.VulkanGoesThroughTheRuntime),
+        ("Instance", "PathsAreChecked", InstanceTest.PathsAreChecked),
+        ("Instance", "EnumerationRetriesWhenTheCountGrows", InstanceTest.EnumerationRetriesWhenTheCountGrows),
+        ("Instance", "EventsComeInOrder", InstanceTest.EventsComeInOrder),
+        ("Instance", "AnInstanceDisposesOnceAndRefusesLaterUse", InstanceTest.AnInstanceDisposesOnceAndRefusesLaterUse),
+        ("RealRuntime", "TheInstalledRuntimeMakesAnInstance", RealRuntimeTest.TheInstalledRuntimeMakesAnInstance),
         ("Layout", "EveryItemMatches", LayoutTest.EveryItemMatches),
     ];
 

@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsAotCompatible>true</IsAotCompatible>
+    <PackageId>Fluxion.Xr.Simulation</PackageId>
+    <Version>0.1.0</Version>
+    <Description>An OpenXR runtime written in C#, for testing programs that use Fluxion.Xr without a headset.</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Fluxion.Xr/Fluxion.Xr.csproj" />
+  </ItemGroup>
+</Project>

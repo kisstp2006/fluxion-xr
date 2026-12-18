@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: BSD-3-Clause
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
+using System.Text;
+using Fluxion.Xr.Native;
+using Native = Fluxion.Xr.Native;
+
+namespace Fluxion.Xr;
+
+/// <summary>
+/// A connection to an OpenXR runtime. It owns the objects made from it: disposing the instance disposes them first, and an object
+/// used after it was disposed throws <see cref="ObjectDisposedException"/>.
+/// </summary>
+public sealed unsafe class XrInstance : IDisposable
+{
+    private readonly XrFunctions functions;
+    private readonly string[] extensions;
+    private readonly List<IDisposable> children = [];
+    private bool disposed;
+
+    private XrInstance(XrRuntime runtime, XrFunctions functions, ulong handle, string[] extensions, string runtimeName, ulong runtimeVersion)
+    {
+        Runtime = runtime;
+        this.functions = functions;
+        Handle = handle;
+        this.extensions = extensions;
+        RuntimeName = runtimeName;
+        RuntimeVersion = runtimeVersion;
+    }
+
+    public XrRuntime Runtime { get; }
+
+    /// <summary>The runtime's own name for itself, which can differ from the name in its manifest.</summary>
+    public string RuntimeName { get; }
+
+    public ulong RuntimeVersion { get; }
+
+    /// <summary>The extensions that are enabled.</summary>
+    public IReadOnlyList<string> Extensions => extensions;
+
+    internal ulong Handle { get; }
+
+    internal XrFunctions Functions
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            return functions;
+        }
+    }
+
+    /// <summary>
+    /// Makes an instance with the extensions wanted that the runtime offers. Throws <see cref="XrException"/> when a required extension is
+    /// not offered or the runtime refuses to make the instance.
+    /// </summary>
+    public static XrInstance Create(XrRuntime runtime, InstanceOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var global = XrGlobalFunctions.Load(runtime.GetInstanceProcAddr);
+        var offered = OfferedExtensions(global);
+        foreach (var required in options.RequiredExtensions)
+            if (!offered.Contains(required))
+                throw new XrException(XrResult.ErrorExtensionNotPresent, $"xrCreateInstance (the runtime does not offer {required})");
+        var enabled = options.Extensions.Concat(options.RequiredExtensions).Where(offered.Contains).Distinct().ToArray();
+
+        var handle = CreateHandle(global, options, enabled);
+        var functions = XrFunctions.Load(runtime.GetInstanceProcAddr, handle, enabled);
+        try
+        {
+            var properties = new InstanceProperties { Type = StructureType.InstanceProperties };
+            XrException.ThrowIfFailed(functions.GetInstanceProperties(handle, &properties), "xrGetInstanceProperties");
+            return new XrInstance(runtime, functions, handle, enabled, Utf8Text.Read(properties.RuntimeName, Limits.MaxRuntimeNameSize), properties.RuntimeVersion);
+        }
+        catch
+        {
+            functions.DestroyInstance(handle);
+            throw;
+        }
+    }
+
+    /// <summary>Whether the extension is enabled.</summary>
+    public bool Has(string extension) => Array.IndexOf(extensions, extension) >= 0;
+
+    /// <summary>Takes the next event the runtime has, if there is one.</summary>
+    public bool PollEvent(out XrEvent xrEvent)
+    {
+        var buffer = new EventDataBuffer { Type = StructureType.EventDataBuffer };
+        var result = Functions.PollEvent(Handle, &buffer);
+        if (result == XrResult.EventUnavailable)
+        {
+            xrEvent = default;
+            return false;
+        }
+        XrException.ThrowIfFailed(result, "xrPollEvent");
+        xrEvent = Decode(&buffer);
+        return true;
+    }
+
+    /// <summary>The runtime's handle for a path string. Throws <see cref="ArgumentException"/> for a string that breaks the rules of paths.</summary>
+    public ulong StringToPath(string path)
+    {
+        XrPaths.ThrowIfInvalid(path, nameof(path));
+        var bytes = Encoding.UTF8.GetBytes(path + '\0');
+        ulong handle;
+        fixed (byte* text = bytes)
+            XrException.ThrowIfFailed(Functions.StringToPath(Handle, text, &handle), "xrStringToPath");
+        return handle;
+    }
+
+    /// <summary>The string of a path handle.</summary>
+    public string PathToString(ulong path)
+    {
+        var functionTable = Functions;
+        var bytes = Enumerate.Items<byte>("xrPathToString", null, (capacity, count, items) => functionTable.PathToString(Handle, path, capacity, count, items));
+        return Encoding.UTF8.GetString(bytes, 0, bytes.Length > 0 && bytes[^1] == 0 ? bytes.Length - 1 : bytes.Length);
+    }
+
+    /// <summary>
+    /// Finds the system of the form factor. Answers false with the runtime's result when there is none, which is
+    /// <see cref="XrResult.ErrorFormFactorUnavailable"/> while no headset is connected; any other failure throws.
+    /// </summary>
+    public bool TryGetSystem(FormFactor formFactor, [NotNullWhen(true)] out XrSystem? system, out XrResult result)
+    {
+        var info = new SystemGetInfo { Type = StructureType.SystemGetInfo, FormFactor = formFactor };
+        ulong systemId;
+        result = Functions.GetSystem(Handle, &info, &systemId);
+        if (result is XrResult.ErrorFormFactorUnavailable or XrResult.ErrorFormFactorUnsupported)
+        {
+            system = null;
+            return false;
+        }
+        XrException.ThrowIfFailed(result, "xrGetSystem");
+        system = new XrSystem(this, systemId);
+        return true;
+    }
+
+    /// <summary>Disposes what was made from the instance, newest first, then the instance. Disposing again does nothing.</summary>
+    public void Dispose()
+    {
+        if (disposed)
+            return;
+        for (var index = children.Count - 1; index >= 0; index--)
+            children[index].Dispose();
+        children.Clear();
+        disposed = true;
+        functions.DestroyInstance(Handle);
+    }
+
+    /// <summary>Makes the instance responsible for disposing <paramref name="child"/> when it is disposed itself.</summary>
+    internal void Adopt(IDisposable child) => children.Add(child);
+
+    /// <summary>Lets go of a child that was disposed on its own.</summary>
+    internal void Release(IDisposable child) => children.Remove(child);
+
+    private static HashSet<string> OfferedExtensions(XrGlobalFunctions global)
+    {
+        var properties = Enumerate.Items<ExtensionProperties>("xrEnumerateInstanceExtensionProperties", StructureType.ExtensionProperties,
+            (capacity, count, items) => global.EnumerateInstanceExtensionProperties(null, capacity, count, items));
+        var names = new HashSet<string>(properties.Length);
+        foreach (var property in properties)
+        {
+            var copy = property;
+            names.Add(Utf8Text.Read(copy.ExtensionName, Limits.MaxExtensionNameSize));
+        }
+        return names;
+    }
+
+    private static ulong CreateHandle(XrGlobalFunctions global, InstanceOptions options, string[] enabled)
+    {
+        var info = new InstanceCreateInfo
+        {
+            Type = StructureType.InstanceCreateInfo,
+            ApplicationInfo = { ApplicationVersion = options.ApplicationVersion, EngineVersion = options.EngineVersion, ApiVersion = options.ApiVersion },
+            EnabledExtensionCount = (uint)enabled.Length,
+        };
+        Utf8Text.Write(info.ApplicationInfo.ApplicationName, Limits.MaxApplicationNameSize, options.ApplicationName, nameof(options.ApplicationName));
+        Utf8Text.Write(info.ApplicationInfo.EngineName, Limits.MaxEngineNameSize, options.EngineName, nameof(options.EngineName));
+
+        // The extension names go in one block of memory: an array of pointers, then the names they point to.
+        var textSize = enabled.Sum(name => Encoding.UTF8.GetByteCount(name) + 1);
+        var block = (byte*)NativeMemory.Alloc((nuint)(enabled.Length * sizeof(byte*) + textSize));
+        try
+        {
+            var pointers = (byte**)block;
+            var text = block + enabled.Length * sizeof(byte*);
+            for (var index = 0; index < enabled.Length; index++)
+            {
+                pointers[index] = text;
+                text += Encoding.UTF8.GetBytes(enabled[index], new Span<byte>(text, Encoding.UTF8.GetByteCount(enabled[index])));
+                *text++ = 0;
+            }
+            info.EnabledExtensionNames = pointers;
+
+            ulong handle;
+            XrException.ThrowIfFailed(global.CreateInstance(&info, &handle), "xrCreateInstance");
+            return handle;
+        }
+        finally
+        {
+            NativeMemory.Free(block);
+        }
+    }
+
+    private static XrEvent Decode(EventDataBuffer* buffer)
+    {
+        var type = buffer->Type;
+        switch (type)
+        {
+            case StructureType.EventDataSessionStateChanged:
+                var stateChanged = (EventDataSessionStateChanged*)buffer;
+                return new XrEvent { Kind = XrEventKind.SessionStateChanged, Time = stateChanged->Time, State = stateChanged->State, RawType = (int)type };
+            case StructureType.EventDataInstanceLossPending:
+                return new XrEvent { Kind = XrEventKind.InstanceLossPending, Time = ((EventDataInstanceLossPending*)buffer)->LossTime, RawType = (int)type };
+            case StructureType.EventDataReferenceSpaceChangePending:
+                var spaceChange = (EventDataReferenceSpaceChangePending*)buffer;
+                return new XrEvent { Kind = XrEventKind.ReferenceSpaceChangePending, Time = spaceChange->ChangeTime, SpaceType = spaceChange->ReferenceSpaceType, RawType = (int)type };
+            case StructureType.EventDataInteractionProfileChanged:
+                return new XrEvent { Kind = XrEventKind.InteractionProfileChanged, RawType = (int)type };
+            case StructureType.EventDataEventsLost:
+                return new XrEvent { Kind = XrEventKind.EventsLost, LostCount = ((EventDataEventsLost*)buffer)->LostEventCount, RawType = (int)type };
+            case StructureType.EventDataDisplayRefreshRateChangedFB:
+                var rate = (EventDataDisplayRefreshRateChangedFB*)buffer;
+                return new XrEvent { Kind = XrEventKind.RefreshRateChanged, FromRate = rate->FromDisplayRefreshRate, ToRate = rate->ToDisplayRefreshRate, RawType = (int)type };
+            default:
+                return new XrEvent { Kind = XrEventKind.Other, RawType = (int)type };
+        }
+    }
+}

@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../Code/XR/Fluxion.Xr/Fluxion.Xr.csproj" />
+    <ProjectReference Include="../../../Code/XR/Fluxion.Xr.Simulation/Fluxion.Xr.Simulation.csproj" />
   </ItemGroup>
 </Project>
