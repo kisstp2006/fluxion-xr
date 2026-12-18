@@ -67,6 +67,14 @@ internal sealed class SimulatedInstance(HashSet<string> extensions) : SimulatedO
 
     internal HashSet<string> Extensions { get; } = extensions;
 
+    /// <summary>Whether the runtime lost the instance: every call on it, its sessions and what hangs from them answers <see cref="XrResult.ErrorInstanceLost"/>.</summary>
+    internal bool Lost { get; set; }
+
+    /// <summary>The Vulkan instance that <c>xrCreateVulkanInstanceKHR</c> made, and the loader function it was made through; both 0 before.</summary>
+    internal nint VulkanInstance { get; set; }
+
+    internal nint VulkanGetInstanceProcAddr { get; set; }
+
     /// <summary>The graphics APIs whose requirements the program has asked for, which a session needs before it is made.</summary>
     internal HashSet<GraphicsApi> RequirementsAsked { get; } = [];
 

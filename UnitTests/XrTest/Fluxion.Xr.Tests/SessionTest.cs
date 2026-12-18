@@ -153,7 +153,9 @@ internal static unsafe class SessionTest
         Test.Bool(session.System == system);
         Test.Bool(session.Binding.Api == GraphicsApi.D3D11);
 
-        // Having asked, the program's own call is not needed again and the raw call now passes.
+        // Having asked, the program's own call is not needed again and the raw call passes once the first session makes room.
+        Test.Bool(RawCreate(instance, system, &binding, out _) == XrResult.ErrorLimitReached);
+        session.Dispose();
         Test.Bool(RawCreate(instance, system, &binding, out var rawHandle) == XrResult.Success);
         instance.Functions.DestroySession(rawHandle);
     }
@@ -261,40 +263,85 @@ internal static unsafe class SessionTest
     {
         using var simulated = new SimulatedRuntime(Headset);
         var instance = Instance(simulated);
-        var first = Session(instance);
-        var second = Session(instance);
-        Test.Int(simulated.LiveSessionCount, 2);
+        var session = Session(instance);
+        var set = instance.CreateActionSet("gameplay", "Gameplay");
+        Test.Int(simulated.LiveSessionCount, 1);
 
         instance.Dispose();
         Test.Int(simulated.LiveSessionCount, 0);
         Test.Int(simulated.LiveInstanceCount, 0);
-        Test.Bool(simulated.Destroyed.SequenceEqual(["xrDestroySession", "xrDestroySession", "xrDestroyInstance"]));
+        Test.Bool(simulated.Destroyed.SequenceEqual(["xrDestroyActionSet", "xrDestroySession", "xrDestroyInstance"]));
 
         instance.Dispose();
         Test.Int(simulated.Destroyed.Count, 3);
-        Test.Bool(Catch<ObjectDisposedException>(() => first.Begin()) != null);
-        Test.Bool(Catch<ObjectDisposedException>(() => second.End()) != null);
-        Test.Bool(Catch<ObjectDisposedException>(() => _ = second.RefreshRate) != null);
-        first.Dispose();
+        Test.Bool(Catch<ObjectDisposedException>(() => session.Begin()) != null);
+        Test.Bool(Catch<ObjectDisposedException>(() => _ = session.RefreshRate) != null);
+        Test.Bool(Catch<ObjectDisposedException>(() => set.CreateAction("trigger", "Trigger", ActionType.FloatInput)) != null);
+        session.Dispose();
         Test.Int(simulated.Destroyed.Count, 3);
+
+        // Two instances each take their own session with them.
+        var first = Instance(simulated);
+        var second = Instance(simulated);
+        var firstSession = Session(first);
+        var secondSession = Session(second);
+        Test.Int(simulated.LiveSessionCount, 2);
+        first.Dispose();
+        second.Dispose();
+        Test.Int(simulated.LiveSessionCount, 0);
+        Test.Bool(Catch<ObjectDisposedException>(() => firstSession.End()) != null);
+        Test.Bool(Catch<ObjectDisposedException>(() => secondSession.End()) != null);
+    }
+
+    // The simulator holds to what a real runtime does with Meta's headset: one session at a time on an instance.
+    public static void ASecondSessionOnOneInstanceIsRefused()
+    {
+        using var simulated = new SimulatedRuntime(Headset);
+        using var instance = Instance(simulated);
+        var system = System(instance);
+        using var first = system.CreateSession(GraphicsBinding.D3D11(FakeDevice));
+        var refused = Catch<XrException>(() => system.CreateSession(GraphicsBinding.D3D11(FakeDevice)));
+        Test.Bool(refused?.Result == XrResult.ErrorLimitReached);
+        Test.Int(simulated.LiveSessionCount, 1);
+
+        // Another instance has its own, and a session that is gone makes room.
+        using var other = Instance(simulated);
+        using var otherSession = Session(other);
+        Test.Int(simulated.LiveSessionCount, 2);
+        first.Dispose();
+        using var again = system.CreateSession(GraphicsBinding.D3D11(FakeDevice));
+        Test.Int(simulated.LiveSessionCount, 2);
+    }
+
+    public static void ALostSessionIsFoundByItsRefreshRate()
+    {
+        using var simulated = new SimulatedRuntime(Headset);
+        using var instance = Instance(simulated);
+        using var session = Session(instance);
+        Test.Bool(session.RefreshRate == Headset.RefreshRates[0]);
+        simulated.Lose();
+        Test.Bool(!session.IsLost);
+        Test.Bool(session.RefreshRate == Headset.RefreshRates[0]);
+        Test.Bool(session.IsLost);
     }
 
     public static void ASessionThatFailsToDestroyDoesNotStopTheInstance()
     {
         using var simulated = new SimulatedRuntime(Headset);
-        var instance = Instance(simulated);
-        var good = Session(instance);
-        var stubborn = Session(instance);
+        var first = Instance(simulated);
+        var second = Instance(simulated);
+        var good = Session(first);
+        var stubborn = Session(second);
         simulated.FailSessionDestruction = true;
 
+        // The runtime keeps the session it cannot let go of, and the library has let go of it all the same.
         stubborn.Dispose();
-        simulated.FailSessionDestruction = false;
-        var another = Session(instance);
-        simulated.FailSessionDestruction = true;
-        instance.Dispose();
+        Test.Int(simulated.LiveSessionCount, 2);
+        first.Dispose();
+        second.Dispose();
         Test.Int(simulated.LiveInstanceCount, 0);
         Test.Bool(Catch<ObjectDisposedException>(() => good.Begin()) != null);
-        Test.Bool(Catch<ObjectDisposedException>(() => another.Begin()) != null);
+        Test.Bool(Catch<ObjectDisposedException>(() => stubborn.Begin()) != null);
         Test.Bool(simulated.Destroyed[^1] == "xrDestroyInstance");
     }
 

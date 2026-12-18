@@ -217,8 +217,18 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         }
     }
 
-    /// <summary>Tells every instance it will be lost, as a runtime does when its service is about to stop.</summary>
-    public void LoseInstance() => Post(SimulatedEvent.InstanceLossPending(NextTime()));
+    /// <summary>
+    /// Loses every instance, as a runtime does when its service stops: each is told <see cref="XrEventKind.InstanceLossPending"/>, and from
+    /// then on, at once, every call on it, its sessions, swapchains, spaces and actions answers <see cref="XrResult.ErrorInstanceLost"/>.
+    /// Destroying things still works, and <c>xrPollEvent</c> hands out the events that are waiting, the loss-pending one first or among
+    /// them, before it answers <see cref="XrResult.ErrorInstanceLost"/> too.
+    /// </summary>
+    public void LoseInstance()
+    {
+        Post(SimulatedEvent.InstanceLossPending(NextTime()));
+        foreach (var instance in Handles.All<SimulatedInstance>())
+            instance.Lost = true;
+    }
 
     /// <summary>Adds the event to the queue of every instance.</summary>
     internal void Post(SimulatedEvent simulatedEvent)

@@ -58,7 +58,11 @@ public sealed unsafe class XrSwapchain : IDisposable
         return result;
     }
 
-    /// <summary>Waits until the oldest acquired image can be drawn into, for <paramref name="timeout"/> nanoseconds at most.</summary>
+    /// <summary>
+    /// Waits until the oldest acquired image can be drawn into, for <paramref name="timeout"/> nanoseconds at most. Running out of time is
+    /// not a failure but a success code, <see cref="XrResult.TimeoutExpired"/>: the image is not ready, and a caller that needs it compares
+    /// the answer with <see cref="XrResult.Success"/>, not with zero or above.
+    /// </summary>
     public XrResult Wait(long timeout = Infinite)
     {
         var functions = Session.Functions;

@@ -35,7 +35,7 @@ internal static unsafe partial class Entry
         if (info == null || swapchain == null || info->Type != StructureType.SwapchainCreateInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (Array.IndexOf(FormatsOf(simulatedSession), info->Format) < 0)
             return XrResult.ErrorSwapchainFormatUnsupported;
         if (info->Width == 0 || info->Height == 0 || info->SampleCount == 0 || info->ArraySize == 0 || info->MipCount == 0
@@ -73,7 +73,9 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult DestroySwapchain(ulong swapchain)
     {
-        var runtime = SimulatedRuntime.Current!;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         runtime.RecordDestruction("xrDestroySwapchain");
         var simulatedSwapchain = runtime.Handles.Find<SimulatedSwapchain>(swapchain);
         if (simulatedSwapchain == null)
@@ -103,7 +105,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
 
         var supported = FormatsOf(simulatedSession);
         var result = Reserve(capacity, count, formats, supported.Length);
@@ -120,7 +122,7 @@ internal static unsafe partial class Entry
         if (simulatedSwapchain == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSwapchain.Session.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSwapchain.Session.LossResult;
 
         var handles = simulatedSwapchain.Images;
         var result = Reserve(capacity, count, images, handles.Length);
@@ -164,7 +166,7 @@ internal static unsafe partial class Entry
         if (index == null || (info != null && info->Type != StructureType.SwapchainImageAcquireInfo))
             return XrResult.ErrorValidationFailure;
         if (simulatedSwapchain.Session.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSwapchain.Session.LossResult;
         var result = simulatedSwapchain.Acquire(out var acquired);
         *index = acquired;
         return result;
@@ -180,7 +182,7 @@ internal static unsafe partial class Entry
         if (info == null || info->Type != StructureType.SwapchainImageWaitInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSwapchain.Session.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSwapchain.Session.LossResult;
         return simulatedSwapchain.Wait();
     }
 
@@ -193,7 +195,7 @@ internal static unsafe partial class Entry
         if (info != null && info->Type != StructureType.SwapchainImageReleaseInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSwapchain.Session.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSwapchain.Session.LossResult;
         return simulatedSwapchain.Release();
     }
 
@@ -204,7 +206,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
 
         var result = Reserve(capacity, count, spaces, SupportedReferenceSpaces.Length);
         if (capacity == 0 || result != XrResult.Success)
@@ -222,7 +224,7 @@ internal static unsafe partial class Entry
         if (info == null || space == null || info->Type != StructureType.ReferenceSpaceCreateInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (Array.IndexOf(SupportedReferenceSpaces, info->ReferenceSpaceType) < 0)
             return XrResult.ErrorReferenceSpaceUnsupported;
         var orientation = info->PoseInReferenceSpace.Orientation;
@@ -246,7 +248,7 @@ internal static unsafe partial class Entry
         if (bounds == null)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (Array.IndexOf(SupportedReferenceSpaces, type) < 0)
             return XrResult.ErrorReferenceSpaceUnsupported;
 
@@ -260,7 +262,9 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult DestroySpace(ulong space)
     {
-        var runtime = SimulatedRuntime.Current!;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         runtime.RecordDestruction("xrDestroySpace");
         var simulatedSpace = runtime.Handles.Find<SimulatedSpace>(space);
         if (simulatedSpace == null)
@@ -281,7 +285,7 @@ internal static unsafe partial class Entry
         if (location == null || location->Type != StructureType.SpaceLocation)
             return XrResult.ErrorValidationFailure;
         if (simulatedSpace.Session.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSpace.Session.LossResult;
         if (time <= 0)
             return XrResult.ErrorTimeInvalid;
 
@@ -308,9 +312,13 @@ internal static unsafe partial class Entry
         if (state == null || state->Type != StructureType.FrameState || (info != null && info->Type != StructureType.FrameWaitInfo))
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (!simulatedSession.Running)
             return XrResult.ErrorSessionNotRunning;
+        // A real runtime blocks a second xrWaitFrame until the frame of the first one is begun, which on one thread is a hang for good.
+        // Answering is the simulator's kindness: a program that waits twice has forgotten xrBeginFrame, and finds out in its test.
+        if (simulatedSession.Waited)
+            return XrResult.ErrorCallOrderInvalid;
 
         var time = SimulatedRuntime.Current!.AdvanceOneFrame(simulatedSession.RefreshRate, out var period);
         state->PredictedDisplayTime = time;
@@ -330,7 +338,7 @@ internal static unsafe partial class Entry
         if (info != null && info->Type != StructureType.FrameBeginInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (!simulatedSession.Running)
             return XrResult.ErrorSessionNotRunning;
         if (!simulatedSession.Waited)
@@ -347,14 +355,17 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult EndFrame(ulong session, FrameEndInfo* info)
     {
-        SimulatedRuntime.Current!.EndFrameCalls++;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
+        runtime.EndFrameCalls++;
         var simulatedSession = FindSession(session);
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (info == null || info->Type != StructureType.FrameEndInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (!simulatedSession.Running)
             return XrResult.ErrorSessionNotRunning;
         if (!simulatedSession.Begun)
@@ -376,7 +387,6 @@ internal static unsafe partial class Entry
                 return result;
         }
 
-        var runtime = SimulatedRuntime.Current!;
         var frame = runtime.LastFrame;
         frame.Number++;
         frame.DisplayTime = info->DisplayTime;
@@ -402,7 +412,7 @@ internal static unsafe partial class Entry
         if (info == null || state == null || count == null || info->Type != StructureType.ViewLocateInfo || state->Type != StructureType.ViewState)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (info->ViewConfigurationType != ViewConfigurationType.PrimaryStereo)
             return XrResult.ErrorViewConfigurationTypeUnsupported;
         if (info->DisplayTime <= 0)

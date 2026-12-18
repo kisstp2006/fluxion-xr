@@ -17,7 +17,17 @@ internal sealed class SimulatedSession(SimulatedInstance instance, GraphicsBindi
 
     internal bool Running { get; set; }
 
-    internal bool Lost { get; set; }
+    private bool sessionLost;
+
+    /// <summary>Whether calls on the session fail for good: it was lost itself, or its instance was.</summary>
+    internal bool Lost
+    {
+        get => sessionLost || Instance.Lost;
+        set => sessionLost = value;
+    }
+
+    /// <summary>What a call on a lost session answers: the instance's loss is told apart from the session's.</summary>
+    internal XrResult LossResult => Instance.Lost ? XrResult.ErrorInstanceLost : XrResult.ErrorSessionLost;
 
     internal bool ExitRequested { get; set; }
 

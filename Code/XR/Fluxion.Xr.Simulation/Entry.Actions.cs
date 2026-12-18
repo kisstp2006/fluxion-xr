@@ -11,7 +11,7 @@ namespace Fluxion.Xr.Simulation;
 // program syncs, and nothing here allocates once the action sets are attached, so a steady frame with actions allocates nothing.
 internal static unsafe partial class Entry
 {
-    private const string InteractionProfilePrefix = "/interaction_profiles/";
+    private const string SimpleControllerProfile = "/interaction_profiles/khr/simple_controller";
     private const string UserPrefix = "/user/";
     private const string LeftHandPath = XrPaths.LeftHand;
     private const string RightHandPath = XrPaths.RightHand;
@@ -57,7 +57,9 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult DestroyActionSet(ulong actionSet)
     {
-        var runtime = SimulatedRuntime.Current!;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         runtime.RecordDestruction("xrDestroyActionSet");
         var simulatedSet = runtime.Handles.Find<SimulatedActionSet>(actionSet);
         if (simulatedSet == null)
@@ -79,7 +81,7 @@ internal static unsafe partial class Entry
         runtime.ActionCreateCalls++;
         if (info == null || action == null || info->Type != StructureType.ActionCreateInfo || (info->CountSubactionPaths != 0 && info->SubactionPaths == null))
             return XrResult.ErrorValidationFailure;
-        if (IsAttached(runtime, simulatedSet))
+        if (simulatedSet.EverAttached)
             return XrResult.ErrorActionsetsAlreadyAttached;
         if (!TryReadName(info->ActionName, Limits.MaxActionNameSize, out var name) || !IsActionName(name))
             return XrResult.ErrorNameInvalid;
@@ -117,7 +119,9 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult DestroyAction(ulong action)
     {
-        var runtime = SimulatedRuntime.Current!;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         runtime.RecordDestruction("xrDestroyAction");
         var simulatedAction = runtime.Handles.Find<SimulatedAction>(action);
         if (simulatedAction == null)
@@ -141,7 +145,7 @@ internal static unsafe partial class Entry
         var profile = simulatedInstance.PathString(info->InteractionProfile);
         if (profile == null)
             return XrResult.ErrorPathInvalid;
-        if (!profile.StartsWith(InteractionProfilePrefix, StringComparison.Ordinal))
+        if (!IsKnownProfile(profile, simulatedInstance, runtime))
             return XrResult.ErrorPathUnsupported;
 
         var ours = profile == runtime.Headset.InteractionProfile;
@@ -154,7 +158,7 @@ internal static unsafe partial class Entry
             var path = simulatedInstance.PathString(binding.Binding);
             if (path == null)
                 return XrResult.ErrorPathInvalid;
-            if (IsAttached(runtime, action.Set))
+            if (action.Set.EverAttached)
                 return XrResult.ErrorActionsetsAlreadyAttached;
             if (!path.StartsWith(UserPrefix, StringComparison.Ordinal) || (ours && !Fits(action.Kind, path)))
                 return XrResult.ErrorPathUnsupported;
@@ -184,7 +188,7 @@ internal static unsafe partial class Entry
         if (info == null || info->Type != StructureType.SessionActionSetsAttachInfo || info->CountActionSets == 0 || info->ActionSets == null)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         foreach (var attached in runtime.Handles.All<SimulatedActionSet>())
             if (attached.AttachedSession == session)
                 return XrResult.ErrorActionsetsAlreadyAttached;
@@ -203,6 +207,7 @@ internal static unsafe partial class Entry
         {
             var set = runtime.Handles.Find<SimulatedActionSet>(info->ActionSets[index])!;
             set.AttachedSession = session;
+            set.EverAttached = true;
             foreach (var action in set.Actions)
                 Bind(runtime, simulatedSession.Instance, action, profile);
         }
@@ -220,7 +225,7 @@ internal static unsafe partial class Entry
         if (state == null || state->Type != StructureType.InteractionProfileState)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         var path = simulatedSession.Instance.PathString(topLevelPath);
         if (path == null)
             return XrResult.ErrorPathInvalid;
@@ -256,7 +261,7 @@ internal static unsafe partial class Entry
         if (info == null || info->Type != StructureType.ActionsSyncInfo || (info->CountActiveActionSets != 0 && info->ActiveActionSets == null))
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         for (var index = 0; index < info->CountActiveActionSets; index++)
         {
             var set = runtime.Handles.Find<SimulatedActionSet>(info->ActiveActionSets[index].ActionSet);
@@ -351,7 +356,7 @@ internal static unsafe partial class Entry
         if (simulatedAction == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (simulatedAction.Kind != ActionType.PoseInput)
             return XrResult.ErrorActionTypeMismatch;
         if (!simulatedAction.TryGetSlot(info->SubactionPath, out var slot))
@@ -441,7 +446,7 @@ internal static unsafe partial class Entry
         if (action == null)
             return XrResult.ErrorHandleInvalid;
         if (session.Lost)
-            return XrResult.ErrorSessionLost;
+            return session.LossResult;
         if (action.Kind != type)
             return XrResult.ErrorActionTypeMismatch;
         if (!action.TryGetSlot(subactionPath, out slot))
@@ -469,6 +474,12 @@ internal static unsafe partial class Entry
         }
     }
 
+    // The profiles the runtime has controllers for: the headset's own, Touch and the simple controller always, Touch Plus only with its
+    // extension. A real runtime refuses any other profile path, as it does one that is made up.
+    private static bool IsKnownProfile(string profile, SimulatedInstance instance, SimulatedRuntime runtime)
+        => profile == runtime.Headset.InteractionProfile || profile == XrPaths.OculusTouch || profile == SimpleControllerProfile
+           || (profile == XrPaths.MetaTouchPlus && instance.Extensions.Contains(XrExtensions.TouchPlus));
+
     // Whether a path of an action fits what the action is: a pose action takes a grip or aim pose, an output a haptic, an input an input.
     private static bool Fits(ActionType type, string path) => type switch
     {
@@ -480,6 +491,8 @@ internal static unsafe partial class Entry
     private static bool IsUnder(string path, string parent)
         => path.Length > parent.Length && path.StartsWith(parent, StringComparison.Ordinal) && path[parent.Length] == '/';
 
+    // Whether the set is attached to a session that is still there: only one such session at a time takes it. That it was attached at all
+    // is for good, and is what SimulatedActionSet.EverAttached says.
     private static bool IsAttached(SimulatedRuntime runtime, SimulatedActionSet set)
         => set.AttachedSession != 0 && runtime.Handles.Find<SimulatedSession>(set.AttachedSession) != null;
 

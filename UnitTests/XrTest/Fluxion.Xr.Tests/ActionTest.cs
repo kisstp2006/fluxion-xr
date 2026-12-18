@@ -213,7 +213,7 @@ internal static class ActionTest
 
     public static void BindingsOfOtherProfilesAreIgnored()
     {
-        using var rig = new FrameTest.Rig();
+        using var rig = new FrameTest.Rig(touchPlus: true);
         var set = rig.Instance.CreateActionSet("gameplay", "Gameplay");
         var trigger = set.CreateAction("trigger", "Trigger", ActionType.FloatInput);
         rig.Instance.SuggestBindings(XrPaths.MetaTouchPlus, [new ActionBinding(trigger, RightTrigger)]);
@@ -223,6 +223,59 @@ internal static class ActionTest
         Test.Bool(rig.Session.SyncActions([set]) == XrResult.Success);
         Test.Bool(trigger.GetState(rig.Session, XrConstants.NullPath, out FloatState state) == XrResult.Success && !state.IsActive);
         Test.Int((long)rig.Session.CurrentInteractionProfile(rig.Instance.StringToPath(XrPaths.RightHand)), 0);
+    }
+
+    // The runtime only knows the profiles of controllers it has, and a profile that comes with an extension needs the extension.
+    public static unsafe void OnlyKnownProfilesAreSuggestedFor()
+    {
+        using var rig = new FrameTest.Rig();
+        var set = rig.Instance.CreateActionSet("gameplay", "Gameplay");
+        var trigger = set.CreateAction("trigger", "Trigger", ActionType.FloatInput);
+        var binding = new[] { new ActionBinding(trigger, RightTrigger) };
+
+        var withoutExtension = Catch<InvalidOperationException>(() => rig.Instance.SuggestBindings(XrPaths.MetaTouchPlus, binding));
+        Test.Contains(withoutExtension?.Message, XrExtensions.TouchPlus);
+        Test.Bool(Catch<XrException>(() => rig.Instance.SuggestBindings("/interaction_profiles/acme/not_a_controller", binding))?.Result == XrResult.ErrorPathUnsupported);
+
+        // The runtime's own answer, for a program that asks without the library: Touch Plus is refused without its extension.
+        var plusPath = rig.Instance.StringToPath(XrPaths.MetaTouchPlus);
+        var suggested = new ActionSuggestedBinding { Action = trigger.Handle, Binding = rig.Instance.StringToPath(RightTrigger) };
+        var info = new InteractionProfileSuggestedBinding
+        {
+            Type = StructureType.InteractionProfileSuggestedBinding,
+            InteractionProfile = plusPath,
+            CountSuggestedBindings = 1,
+            SuggestedBindings = &suggested,
+        };
+        Test.Bool(rig.Instance.Functions.SuggestInteractionProfileBindings(rig.Instance.Handle, &info) == XrResult.ErrorPathUnsupported);
+
+        // The profile of the headset's controllers, and the simple controller every runtime has, are accepted.
+        rig.Instance.SuggestBindings(XrPaths.OculusTouch, binding);
+        rig.Instance.SuggestBindings("/interaction_profiles/khr/simple_controller", []);
+    }
+
+    // A set stays attached for as long as it lives, even after its session is gone: it takes no more actions or bindings.
+    public static void AnAttachedSetStaysFixedWhenItsSessionIsGone()
+    {
+        using var rig = new FrameTest.Rig();
+        var set = rig.Instance.CreateActionSet("gameplay", "Gameplay");
+        var trigger = set.CreateAction("trigger", "Trigger", ActionType.FloatInput);
+        rig.Instance.SuggestBindings(XrPaths.OculusTouch, [new ActionBinding(trigger, RightTrigger)]);
+        rig.Session.AttachActionSets([set]);
+
+        foreach (var swapchain in rig.Colors)
+            swapchain.Dispose();
+        rig.Local.Dispose();
+        rig.Session.Dispose();
+        Test.Int(rig.Simulated.LiveSessionCount, 0);
+
+        Test.Bool(Catch<XrException>(() => set.CreateAction("jump", "Jump", ActionType.BooleanInput))?.Result == XrResult.ErrorActionsetsAlreadyAttached);
+        Test.Bool(Catch<XrException>(() => rig.Instance.SuggestBindings(XrPaths.OculusTouch, [new ActionBinding(trigger, LeftTrigger)]))?.Result
+                  == XrResult.ErrorActionsetsAlreadyAttached);
+
+        // Another set, never attached, is as open as ever.
+        var fresh = rig.Instance.CreateActionSet("fresh", "Fresh");
+        fresh.CreateAction("jump", "Jump", ActionType.BooleanInput);
     }
 
     public static void SyncingWithoutFocusReadsInactive()
@@ -365,6 +418,8 @@ internal static class ActionTest
         var failures = 0;
         void RunOne()
         {
+            if (!FrameTest.PollStateChanges(rig))
+                failures++;
             rig.Simulated.SetInput(LeftX, frame % 2 == 0);
             rig.Simulated.SetInput(LeftTrigger, frame % 3 * 0.25f);
             frame++;
@@ -381,6 +436,10 @@ internal static class ActionTest
                 failures++;
         }
 
+        // The events the setting up queued are read first, so that every frame polls the same two.
+        while (rig.Instance.PollEvent(out _))
+        {
+        }
         for (var warmUp = 0; warmUp < WarmUpFrames; warmUp++)
             RunOne();
         Test.Int(failures, 0);

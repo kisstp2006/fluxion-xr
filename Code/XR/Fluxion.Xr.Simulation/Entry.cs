@@ -84,11 +84,39 @@ internal static unsafe partial class Entry
     private const int Direct3DFeatureLevel11 = 0xB000;
     private const uint AdapterLuidLowPart = 0x2A2A;
     private const int AdapterLuidHighPart = 1;
+    private const ulong AdapterLuid = (ulong)AdapterLuidHighPart << 32 | AdapterLuidLowPart;
     private const int MaxLayerCount = SimulatedFrame.MaxLayers;
     private const uint VendorId = 0x1AF4;
     private const uint RecommendedSamples = 1;
     private const uint MaxSamples = 4;
-    private const nint SimulatedPhysicalDevice = 0x5151;
+
+    // The Vulkan structures the simulated runtime reads back from the application's loader, by their numbers: the identity properties that
+    // carry a device's LUID, asked for through the properties structure that chains them. Only these two are used, so they are laid out here.
+    private const int VulkanPhysicalDeviceProperties2Type = 1000059001;
+    private const int VulkanPhysicalDeviceIdPropertiesType = 1000071004;
+    private const int VulkanUuidSize = 16;
+    private const int VulkanLuidSize = 8;
+    private const int VulkanPropertiesSize = 824;
+    private const int VulkanIncomplete = 5;
+    private const int MaxVulkanPhysicalDevices = 16;
+
+    private struct VulkanPhysicalDeviceProperties2
+    {
+        public int Type;
+        public void* Next;
+        public fixed byte Properties[VulkanPropertiesSize];
+    }
+
+    private struct VulkanPhysicalDeviceIdProperties
+    {
+        public int Type;
+        public void* Next;
+        public fixed byte DeviceUuid[VulkanUuidSize];
+        public fixed byte DriverUuid[VulkanUuidSize];
+        public ulong DeviceLuid;
+        public uint DeviceNodeMask;
+        public uint DeviceLuidValid;
+    }
 
     // The start every structure of a Next chain has; it is only ever read through pointers.
 #pragma warning disable CS0649
@@ -112,6 +140,9 @@ internal static unsafe partial class Entry
         if (name == null || function == null)
             return XrResult.ErrorValidationFailure;
         *function = 0;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         var wanted = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(name);
 
         SimulatedInstance? simulatedInstance = null;
@@ -126,7 +157,7 @@ internal static unsafe partial class Entry
         {
             if (!wanted.SequenceEqual(entry.Name))
                 continue;
-            if (SimulatedRuntime.Current!.WithheldFunctions.Contains(Encoding.ASCII.GetString(entry.Name)))
+            if (runtime.WithheldFunctions.Contains(Encoding.ASCII.GetString(entry.Name)))
                 return XrResult.ErrorFunctionUnsupported;
             // Only the functions that exist before an instance may be asked for without one.
             if (simulatedInstance == null && !IsGlobal(entry.Name))
@@ -232,7 +263,7 @@ internal static unsafe partial class Entry
         if (buffer == null || buffer->Type != StructureType.EventDataBuffer)
             return XrResult.ErrorValidationFailure;
         if (!simulatedInstance.TryTakeEvent(out var simulatedEvent))
-            return XrResult.EventUnavailable;
+            return simulatedInstance.Lost ? XrResult.ErrorInstanceLost : XrResult.EventUnavailable;
         simulatedEvent.WriteTo(buffer);
         // The program is told the state now, so this is when the session is in it.
         if (simulatedEvent.Type == StructureType.EventDataSessionStateChanged
@@ -412,8 +443,9 @@ internal static unsafe partial class Entry
         return XrResult.Success;
     }
 
-    // The Vulkan functions hand the application's create info to the application's own vkCreateInstance and vkCreateDevice, which a real
-    // runtime does after adding what it needs, and report that function's result next to their own.
+    // The Vulkan functions use the application's own Vulkan loader, as a real runtime does: they remember the Vulkan instance that
+    // xrCreateVulkanInstanceKHR made and the function it was made through, and ask the loader about that instance only, which is all a
+    // real loader answers for the functions that belong to an instance.
     [UnmanagedCallersOnly]
     private static XrResult CreateVulkanInstance(ulong instance, VulkanInstanceCreateInfoKHR* info, nint* vulkanInstance, int* vulkanResult)
     {
@@ -424,13 +456,23 @@ internal static unsafe partial class Entry
             || info->PfnGetInstanceProcAddr == 0 || info->VulkanCreateInfo == null)
             return XrResult.ErrorValidationFailure;
 
-        var create = (delegate* unmanaged<void*, void*, nint*, int>)GetVulkanFunction(info->PfnGetInstanceProcAddr, "vkCreateInstance\0"u8);
+        // vkCreateInstance is the one function a loader gives without an instance.
+        var create = (delegate* unmanaged<void*, void*, nint*, int>)GetVulkanFunction(info->PfnGetInstanceProcAddr, 0, "vkCreateInstance\0"u8);
         if (create == null)
             return XrResult.ErrorRuntimeFailure;
         *vulkanResult = create(info->VulkanCreateInfo, info->VulkanAllocator, vulkanInstance);
+        if (*vulkanResult == 0)
+        {
+            var simulatedInstance = FindInstance(instance)!;
+            simulatedInstance.VulkanInstance = *vulkanInstance;
+            simulatedInstance.VulkanGetInstanceProcAddr = info->PfnGetInstanceProcAddr;
+        }
         return XrResult.Success;
     }
 
+    // The device to make the session's Vulkan device on is the application's physical device on the simulated adapter, which the
+    // runtime finds as a real one does: it lists the devices of the instance and reads each one's LUID, and takes the first when none
+    // matches, or when the loader cannot say.
     [UnmanagedCallersOnly]
     private static XrResult GetVulkanGraphicsDevice2(ulong instance, VulkanGraphicsDeviceGetInfoKHR* info, nint* physicalDevice)
     {
@@ -439,7 +481,37 @@ internal static unsafe partial class Entry
             return check;
         if (info == null || physicalDevice == null || info->Type != StructureType.VulkanGraphicsDeviceGetInfoKHR || info->VulkanInstance == 0)
             return XrResult.ErrorValidationFailure;
-        *physicalDevice = SimulatedPhysicalDevice;
+        var simulatedInstance = FindInstance(instance)!;
+        // The Vulkan instance must be the one xrCreateVulkanInstanceKHR made: the runtime has no other loader to ask.
+        if (simulatedInstance.VulkanInstance == 0 || info->VulkanInstance != simulatedInstance.VulkanInstance)
+            return XrResult.ErrorValidationFailure;
+
+        var enumerate = (delegate* unmanaged<nint, uint*, nint*, int>)GetVulkanFunction(simulatedInstance.VulkanGetInstanceProcAddr, info->VulkanInstance,
+                                                                                          "vkEnumeratePhysicalDevices\0"u8);
+        if (enumerate == null)
+            return XrResult.ErrorRuntimeFailure;
+        var devices = stackalloc nint[MaxVulkanPhysicalDevices];
+        var count = (uint)MaxVulkanPhysicalDevices;
+        var vulkanResult = enumerate(info->VulkanInstance, &count, devices);
+        if ((vulkanResult != 0 && vulkanResult != VulkanIncomplete) || count == 0)
+            return XrResult.ErrorRuntimeFailure;
+
+        var getProperties = (delegate* unmanaged<nint, VulkanPhysicalDeviceProperties2*, void>)GetVulkanFunction(
+            simulatedInstance.VulkanGetInstanceProcAddr, info->VulkanInstance, "vkGetPhysicalDeviceProperties2\0"u8);
+        *physicalDevice = devices[0];
+        if (getProperties == null)
+            return XrResult.Success;
+        for (var index = 0; index < count; index++)
+        {
+            var identity = new VulkanPhysicalDeviceIdProperties { Type = VulkanPhysicalDeviceIdPropertiesType };
+            var properties = new VulkanPhysicalDeviceProperties2 { Type = VulkanPhysicalDeviceProperties2Type, Next = &identity };
+            getProperties(devices[index], &properties);
+            if (identity.DeviceLuidValid != 0 && identity.DeviceLuid == AdapterLuid)
+            {
+                *physicalDevice = devices[index];
+                break;
+            }
+        }
         return XrResult.Success;
     }
 
@@ -452,8 +524,13 @@ internal static unsafe partial class Entry
         if (info == null || vulkanDevice == null || vulkanResult == null || info->Type != StructureType.VulkanDeviceCreateInfoKHR
             || info->PfnGetInstanceProcAddr == 0 || info->VulkanPhysicalDevice == 0 || info->VulkanCreateInfo == null)
             return XrResult.ErrorValidationFailure;
+        var simulatedInstance = FindInstance(instance)!;
+        if (simulatedInstance.VulkanInstance == 0)
+            return XrResult.ErrorValidationFailure;
 
-        var create = (delegate* unmanaged<nint, void*, void*, nint*, int>)GetVulkanFunction(info->PfnGetInstanceProcAddr, "vkCreateDevice\0"u8);
+        // vkCreateDevice belongs to the Vulkan instance, and a real loader gives it for no other.
+        var create = (delegate* unmanaged<nint, void*, void*, nint*, int>)GetVulkanFunction(info->PfnGetInstanceProcAddr, simulatedInstance.VulkanInstance,
+                                                                                            "vkCreateDevice\0"u8);
         if (create == null)
             return XrResult.ErrorRuntimeFailure;
         *vulkanResult = create(info->VulkanPhysicalDevice, info->VulkanCreateInfo, info->VulkanAllocator, vulkanDevice);
@@ -466,6 +543,8 @@ internal static unsafe partial class Entry
         var simulatedInstance = FindInstance(instance);
         if (simulatedInstance == null)
             return XrResult.ErrorHandleInvalid;
+        if (simulatedInstance.Lost)
+            return XrResult.ErrorInstanceLost;
         if (info == null || session == null || info->Type != StructureType.SessionCreateInfo)
             return XrResult.ErrorValidationFailure;
         if (info->SystemId != SimulatedRuntime.SystemId)
@@ -518,6 +597,10 @@ internal static unsafe partial class Entry
             return XrResult.ErrorGraphicsDeviceInvalid;
 
         var runtime = SimulatedRuntime.Current!;
+        // Meta's runtime gives an instance one session at a time; a program that makes a second one learns it here, not in the headset.
+        foreach (var other in runtime.Handles.All<SimulatedSession>())
+            if (other.Instance == simulatedInstance)
+                return XrResult.ErrorLimitReached;
         var rates = runtime.Headset.RefreshRates;
         var simulatedSession = new SimulatedSession(simulatedInstance, binding, rates.Length > 0 ? rates[0] : 0f);
         *session = runtime.Handles.Add(simulatedSession);
@@ -529,7 +612,9 @@ internal static unsafe partial class Entry
     [UnmanagedCallersOnly]
     private static XrResult DestroySession(ulong session)
     {
-        var runtime = SimulatedRuntime.Current!;
+        var runtime = SimulatedRuntime.Current;
+        if (runtime == null)
+            return XrResult.ErrorHandleInvalid;
         runtime.RecordDestruction("xrDestroySession");
         var simulatedSession = runtime.Handles.Find<SimulatedSession>(session);
         if (simulatedSession == null)
@@ -556,7 +641,7 @@ internal static unsafe partial class Entry
         if (info == null || info->Type != StructureType.SessionBeginInfo)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (simulatedSession.Running)
             return XrResult.ErrorSessionRunning;
         if (simulatedSession.State != SessionState.Ready)
@@ -579,7 +664,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (!simulatedSession.Running)
             return XrResult.ErrorSessionNotRunning;
         if (simulatedSession.State != SessionState.Stopping)
@@ -600,7 +685,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         if (!simulatedSession.Running)
             return XrResult.ErrorSessionNotRunning;
 
@@ -616,7 +701,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
 
         var supported = SimulatedRuntime.Current!.Headset.RefreshRates;
         var result = Reserve(capacity, count, rates, supported.Length);
@@ -635,7 +720,7 @@ internal static unsafe partial class Entry
         if (rate == null)
             return XrResult.ErrorValidationFailure;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
         *rate = simulatedSession.RefreshRate;
         return XrResult.Success;
     }
@@ -648,7 +733,7 @@ internal static unsafe partial class Entry
         if (simulatedSession == null)
             return XrResult.ErrorHandleInvalid;
         if (simulatedSession.Lost)
-            return XrResult.ErrorSessionLost;
+            return simulatedSession.LossResult;
 
         var supported = SimulatedRuntime.Current!.Headset.RefreshRates;
         if (rate == 0f && supported.Length > 0)
@@ -672,8 +757,11 @@ internal static unsafe partial class Entry
     // The instance must exist and the system id must be the simulated headset's.
     private static XrResult CheckSystem(ulong instance, ulong systemId)
     {
-        if (FindInstance(instance) == null)
+        var simulatedInstance = FindInstance(instance);
+        if (simulatedInstance == null)
             return XrResult.ErrorHandleInvalid;
+        if (simulatedInstance.Lost)
+            return XrResult.ErrorInstanceLost;
         return systemId == SimulatedRuntime.SystemId ? XrResult.Success : XrResult.ErrorSystemInvalid;
     }
 
@@ -687,10 +775,10 @@ internal static unsafe partial class Entry
         return capacity != 0 && capacity < needed ? XrResult.ErrorSizeInsufficient : XrResult.Success;
     }
 
-    private static nint GetVulkanFunction(nint vkGetInstanceProcAddr, ReadOnlySpan<byte> terminatedName)
+    private static nint GetVulkanFunction(nint vkGetInstanceProcAddr, nint vulkanInstance, ReadOnlySpan<byte> terminatedName)
     {
         fixed (byte* name = terminatedName)
-            return ((delegate* unmanaged<nint, byte*, nint>)vkGetInstanceProcAddr)(0, name);
+            return ((delegate* unmanaged<nint, byte*, nint>)vkGetInstanceProcAddr)(vulkanInstance, name);
     }
 
     // Copies the text and its terminating zero into a buffer of the given size, cutting the text short where it does not fit.

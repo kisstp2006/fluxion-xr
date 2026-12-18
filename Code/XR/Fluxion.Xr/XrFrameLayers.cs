@@ -11,6 +11,12 @@ namespace Fluxion.Xr;
 /// frame, one <c>Add</c> call for each layer, then <see cref="XrSession.EndFrame"/>. The memory is allocated once, for as many layers
 /// as the system allows, and freed when the session is disposed; adding a layer copies what it needs into it and keeps no reference.
 /// </summary>
+/// <remarks>
+/// A layer shows the swapchain's image as it was when the frame ended, which is the one released last. The simulated runtime is stricter
+/// than the specification, which lets a layer show the most recently released image of a swapchain: it refuses, with
+/// <see cref="XrResult.ErrorLayerInvalid"/>, a layer whose swapchain released no image since the previous frame ended. Release an image of
+/// every swapchain a layer names in each frame, as a program written for a headset usually does.
+/// </remarks>
 public sealed unsafe class XrFrameLayers
 {
     /// <summary>The most views one projection layer can have.</summary>
@@ -98,6 +104,17 @@ public sealed unsafe class XrFrameLayers
                 throw new InvalidOperationException($"A view with depth needs the instance to have {XrExtensions.Depth}: ask for it in InstanceOptions.Extensions.");
         }
 
+        // The handles are read, which throws for an object that was disposed, before anything is written: a refused layer leaves nothing behind.
+        var spaceHandle = space.LiveHandle;
+        Span<Native.SwapchainSubImage> colors = stackalloc Native.SwapchainSubImage[MaxViewsPerProjection];
+        Span<Native.SwapchainSubImage> depths = stackalloc Native.SwapchainSubImage[MaxViewsPerProjection];
+        for (var index = 0; index < views.Length; index++)
+        {
+            colors[index] = ToNative(views[index].Color);
+            if (views[index].Depth.Swapchain != null)
+                depths[index] = ToNative(views[index].Depth);
+        }
+
         var first = Count * MaxViewsPerProjection;
         for (var index = 0; index < views.Length; index++)
         {
@@ -113,7 +130,7 @@ public sealed unsafe class XrFrameLayers
                 Type = StructureType.CompositionLayerProjectionView,
                 Pose = view.Pose,
                 Fov = view.Fov,
-                SubImage = ToNative(view.Color),
+                SubImage = colors[index],
             };
             if (view.Depth.Swapchain == null)
                 continue;
@@ -121,7 +138,7 @@ public sealed unsafe class XrFrameLayers
             *depth = new CompositionLayerDepthInfoKHR
             {
                 Type = StructureType.CompositionLayerDepthInfoKHR,
-                SubImage = ToNative(view.Depth),
+                SubImage = depths[index],
                 MinDepth = view.MinDepth,
                 MaxDepth = view.MaxDepth,
                 NearZ = view.NearZ,
@@ -135,7 +152,7 @@ public sealed unsafe class XrFrameLayers
         {
             Type = StructureType.CompositionLayerProjection,
             LayerFlags = flags,
-            Space = space.LiveHandle,
+            Space = spaceHandle,
             ViewCount = (uint)views.Length,
             Views = projectionViews + first,
         };

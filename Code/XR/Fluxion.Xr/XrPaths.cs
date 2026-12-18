@@ -31,8 +31,8 @@ public static class XrPaths
             rule = "a path must use lower case letters, digits, '-', '_', '.' and '/' only";
         else if (path.Contains("//", StringComparison.Ordinal))
             rule = "a path must not have an empty part between two '/'";
-        else if (path.Split(Separator).Any(part => part is "." or ".."))
-            rule = "a path must not have a part that is '.' or '..'";
+        else if (path.Split(Separator).Any(part => part.Length > 0 && part.All(character => character == '.')))
+            rule = "a path must not have a part made only of dots";
         else
             rule = null;
         return rule == null;

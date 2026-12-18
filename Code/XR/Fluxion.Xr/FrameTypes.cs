@@ -10,7 +10,10 @@ public readonly struct FrameState
     /// <summary>How long a frame lasts, in nanoseconds.</summary>
     public long PredictedDisplayPeriod { get; init; }
 
-    /// <summary>False while the headset shows nothing of the program, when the program may skip drawing and submit no layers.</summary>
+    /// <summary>
+    /// False while the headset shows nothing of the program, when the program may skip drawing and submit no layers. The frame still goes
+    /// round: <see cref="XrSession.BeginFrame"/> and <see cref="XrSession.EndFrame"/> are required all the same, the end with no layers.
+    /// </summary>
     public bool ShouldRender { get; init; }
 }
 

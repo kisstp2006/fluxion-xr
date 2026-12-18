@@ -38,6 +38,13 @@ public sealed unsafe class XrInstance : IDisposable
     /// <summary>The extensions that are enabled.</summary>
     public IReadOnlyList<string> Extensions => extensions;
 
+    /// <summary>
+    /// Whether the runtime has lost the instance: a call answered <see cref="XrResult.ErrorInstanceLost"/>. A lost instance cannot be used any
+    /// more, and neither can its sessions, which are lost with it; everything can still be disposed. The runtime announces the loss ahead
+    /// with an <see cref="XrEventKind.InstanceLossPending"/> event, which does not turn this true by itself.
+    /// </summary>
+    public bool IsLost { get; private set; }
+
     internal ulong Handle { get; }
 
     internal XrFunctions Functions
@@ -85,17 +92,21 @@ public sealed unsafe class XrInstance : IDisposable
     /// <summary>Whether the extension is enabled.</summary>
     public bool Has(string extension) => Array.IndexOf(extensions, extension) >= 0;
 
-    /// <summary>Takes the next event the runtime has, if there is one.</summary>
+    /// <summary>
+    /// Takes the next event the runtime has, if there is one. Meant for the frame loop, it never throws for the runtime's answers: it says
+    /// false when there is no event and also when the runtime cannot deliver one, and a lost instance (<see cref="XrResult.ErrorInstanceLost"/>)
+    /// turns <see cref="IsLost"/> true, as it does for the sessions, so a loop that polls and then checks <see cref="IsLost"/> sees every
+    /// loss. Events still waiting when the instance is lost are delivered first.
+    /// </summary>
     public bool PollEvent(out XrEvent xrEvent)
     {
         var buffer = new EventDataBuffer { Type = StructureType.EventDataBuffer };
-        var result = Functions.PollEvent(Handle, &buffer);
-        if (result == XrResult.EventUnavailable)
+        var result = Track(Functions.PollEvent(Handle, &buffer));
+        if (result < 0 || result == XrResult.EventUnavailable)
         {
             xrEvent = default;
             return false;
         }
-        XrException.ThrowIfFailed(result, "xrPollEvent");
         xrEvent = Decode(&buffer);
         if (xrEvent is { Kind: XrEventKind.SessionStateChanged, Session: { } session })
             session.Update(xrEvent.State);
@@ -138,11 +149,15 @@ public sealed unsafe class XrInstance : IDisposable
     /// Suggests what the actions are bound to on one kind of controller. A later suggestion for the same kind replaces an earlier one. The
     /// runtime uses the suggestions for the controllers it has and ignores the rest. Suggestions come before the actions' sets are
     /// attached to a session: after that the runtime answers <see cref="XrResult.ErrorActionsetsAlreadyAttached"/>. Throws
-    /// <see cref="ArgumentException"/> for a path that breaks the rules of paths, and <see cref="XrException"/> when the runtime refuses.
+    /// <see cref="ArgumentException"/> for a path that breaks the rules of paths, <see cref="InvalidOperationException"/> for
+    /// <see cref="XrPaths.MetaTouchPlus"/> unless the instance enabled <see cref="XrExtensions.TouchPlus"/>, and <see cref="XrException"/>
+    /// when the runtime refuses, with <see cref="XrResult.ErrorPathUnsupported"/> for a profile it does not know.
     /// </summary>
     public void SuggestBindings(string interactionProfile, ReadOnlySpan<ActionBinding> bindings)
     {
         var functions = Functions;
+        if (interactionProfile == XrPaths.MetaTouchPlus && !Has(XrExtensions.TouchPlus))
+            throw new InvalidOperationException($"The instance was made without {XrExtensions.TouchPlus}, which {XrPaths.MetaTouchPlus} needs: ask for it in InstanceOptions.Extensions.");
         var profile = StringToPath(interactionProfile);
         var native = new ActionSuggestedBinding[bindings.Length];
         for (var index = 0; index < bindings.Length; index++)
@@ -227,6 +242,14 @@ public sealed unsafe class XrInstance : IDisposable
             if (child is XrSession session && session.Handle == handle)
                 return session;
         return null;
+    }
+
+    /// <summary>Notes what a call answered, a loss of the instance included, and gives the answer back.</summary>
+    internal XrResult Track(XrResult result)
+    {
+        if (result == XrResult.ErrorInstanceLost)
+            IsLost = true;
+        return result;
     }
 
     /// <summary>Makes the instance responsible for disposing <paramref name="child"/> when it is disposed itself.</summary>

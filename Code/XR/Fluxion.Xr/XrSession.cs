@@ -55,7 +55,10 @@ public sealed unsafe class XrSession : IDisposable
     /// <summary>Whether <see cref="Begin"/> was accepted and <see cref="End"/> has not been yet.</summary>
     public bool IsRunning { get; private set; }
 
-    /// <summary>Whether the runtime has lost the session: it announced the loss or answered a call with <see cref="XrResult.ErrorSessionLost"/>.</summary>
+    /// <summary>
+    /// Whether the runtime has lost the session: it announced the loss or answered a call with <see cref="XrResult.ErrorSessionLost"/>.
+    /// Losing the instance (<see cref="XrResult.ErrorInstanceLost"/>) loses its sessions too, and turns this true.
+    /// </summary>
     public bool IsLost { get; private set; }
 
     internal ulong Handle { get; }
@@ -65,7 +68,7 @@ public sealed unsafe class XrSession : IDisposable
 
     /// <summary>
     /// The display's refresh rate now, in hertz, or 0 without <see cref="XrExtensions.RefreshRate"/>. A session the runtime cannot answer for
-    /// gives the last rate it knew.
+    /// gives the last rate it knew, and a lost one turns <see cref="IsLost"/> true.
     /// </summary>
     public float RefreshRate
     {
@@ -75,7 +78,7 @@ public sealed unsafe class XrSession : IDisposable
             if (!System.Instance.Has(XrExtensions.RefreshRate))
                 return 0f;
             float rate;
-            if (functions.GetDisplayRefreshRateFB(Handle, &rate) >= 0)
+            if (Track(functions.GetDisplayRefreshRateFB(Handle, &rate)) >= 0)
                 refreshRate = rate;
             return refreshRate;
         }
@@ -235,7 +238,8 @@ public sealed unsafe class XrSession : IDisposable
     /// <see cref="XrConstants.NullPath"/> while there is none: before the action sets are attached, or when no suggestion fits the
     /// controller. The program is told when this changes. Before <see cref="AttachActionSets"/> the runtime answers
     /// <see cref="XrResult.ErrorActionsetNotAttached"/>, which this turns into <see cref="XrConstants.NullPath"/>: no profile yet, not a
-    /// failure. Any other failure throws <see cref="XrException"/>.
+    /// failure. Any other failure throws <see cref="XrException"/>, a lost session's included: unlike the calls of a frame this one is
+    /// for setting up and for reacting to <see cref="XrEventKind.InteractionProfileChanged"/>, so check <see cref="IsLost"/> first.
     /// </summary>
     public ulong CurrentInteractionProfile(ulong topLevelPath)
     {
@@ -269,7 +273,11 @@ public sealed unsafe class XrSession : IDisposable
     /// <summary>
     /// Waits until the runtime wants the next frame, and says when it will be shown. The frame calls of this session, this one to
     /// <see cref="LocateViews"/>, answer an <see cref="XrResult"/> and never throw for the runtime's answers: a lost session answers
-    /// <see cref="XrResult.ErrorSessionLost"/> and turns <see cref="IsLost"/> true.
+    /// <see cref="XrResult.ErrorSessionLost"/>, a lost instance <see cref="XrResult.ErrorInstanceLost"/>, and either turns <see cref="IsLost"/>
+    /// true. Every frame goes round <see cref="WaitFrame"/>, <see cref="BeginFrame"/> and <see cref="EndFrame"/>, also when
+    /// <see cref="FrameState.ShouldRender"/> is false and there is nothing to draw: the frame is then ended with no layers. A real runtime
+    /// blocks the second wait until the first frame is begun, so a program that waits twice without beginning hangs; the simulated one
+    /// answers <see cref="XrResult.ErrorCallOrderInvalid"/> instead.
     /// </summary>
     public XrResult WaitFrame(out FrameState state)
     {
@@ -320,13 +328,14 @@ public sealed unsafe class XrSession : IDisposable
 
     /// <summary>
     /// Locates the eyes in <paramref name="space"/> at <paramref name="displayTime"/>: one entry of <paramref name="views"/> for each eye
-    /// of the primary stereo configuration, and no more than four.
+    /// of the primary stereo configuration. A span of more than four entries is treated as one of four.
     /// </summary>
     public XrResult LocateViews(long displayTime, XrSpace space, Span<View> views, out ViewStateFlags flags)
     {
         var functions = Functions;
         ArgumentNullException.ThrowIfNull(space);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(views.Length, XrFrameLayers.MaxViewsPerProjection);
+        // A longer span is a capacity the runtime may use no more of than it has eyes: only the start of it is filled.
+        var capacity = Math.Min(views.Length, XrFrameLayers.MaxViewsPerProjection);
         var info = new ViewLocateInfo
         {
             Type = StructureType.ViewLocateInfo,
@@ -336,16 +345,16 @@ public sealed unsafe class XrSession : IDisposable
         };
         var state = new ViewState { Type = StructureType.ViewState };
         var native = stackalloc Native.View[XrFrameLayers.MaxViewsPerProjection];
-        for (var index = 0; index < views.Length; index++)
+        for (var index = 0; index < capacity; index++)
             native[index] = new Native.View { Type = StructureType.View };
 
         uint count;
-        var result = Track(functions.LocateViews(Handle, &info, &state, (uint)views.Length, &count, native));
+        var result = Track(functions.LocateViews(Handle, &info, &state, (uint)capacity, &count, native));
         flags = ViewStateFlags.None;
         if (result < 0)
             return result;
         flags = state.ViewStateFlags;
-        for (var index = 0; index < Math.Min(count, (uint)views.Length); index++)
+        for (var index = 0; index < Math.Min(count, (uint)capacity); index++)
             views[index] = new View { Pose = native[index].Pose, Fov = native[index].Fov };
         return result;
     }
@@ -390,6 +399,11 @@ public sealed unsafe class XrSession : IDisposable
     {
         if (result == XrResult.ErrorSessionLost || result == XrResult.SessionLossPending)
             MarkLost();
+        else if (result == XrResult.ErrorInstanceLost)
+        {
+            MarkLost();
+            System.Instance.Track(result);
+        }
         return result;
     }
 

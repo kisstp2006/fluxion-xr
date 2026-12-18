@@ -93,8 +93,11 @@ internal sealed class SimulatedActionSet(SimulatedInstance instance, string name
 
     internal List<SimulatedAction> Actions { get; } = [];
 
-    /// <summary>The handle of the session the set was attached to, or null; the session may be gone since.</summary>
+    /// <summary>The handle of the session the set was attached to, or 0; the session may be gone since.</summary>
     internal ulong AttachedSession { get; set; }
+
+    /// <summary>Whether the set was ever attached to a session: from then on, for as long as the set lives, it takes no more actions or bindings.</summary>
+    internal bool EverAttached { get; set; }
 }
 
 /// <summary>An action of the simulated runtime: what it is bound to and what it read at the last sync.</summary>

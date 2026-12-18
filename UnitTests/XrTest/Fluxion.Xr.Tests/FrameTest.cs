@@ -54,19 +54,50 @@ internal static unsafe class FrameTest
     {
         using var rig = new Rig();
         Test.Bool(rig.Session.WaitFrame(out var first) == XrResult.Success);
+        Test.Bool(rig.Session.BeginFrame() == XrResult.Success);
         Test.Bool(rig.Session.WaitFrame(out var second) == XrResult.Success);
         Test.Int(first.PredictedDisplayPeriod, (long)(1e9 / Headset.RefreshRates[0]));
         Test.Int(second.PredictedDisplayTime - first.PredictedDisplayTime, first.PredictedDisplayPeriod);
         Test.Int(rig.Simulated.Time, second.PredictedDisplayTime);
 
         // A frame is not worth drawing while the headset shows nothing of the program.
+        Test.Bool(rig.Session.BeginFrame() == XrResult.FrameDiscarded);
         rig.Simulated.Hide();
         Test.Bool(rig.Instance.PollEvent(out _));
         Test.Bool(rig.Session.WaitFrame(out var hidden) == XrResult.Success);
         Test.Bool(!hidden.ShouldRender);
+        Test.Bool(rig.Session.BeginFrame() == XrResult.FrameDiscarded);
         rig.Simulated.Show();
         Test.Bool(rig.Instance.PollEvent(out _));
         Test.Bool(rig.Session.WaitFrame(out var shown) == XrResult.Success && shown.ShouldRender);
+    }
+
+    // A real runtime blocks a second xrWaitFrame until the first frame is begun, which on one thread never ends: the simulator
+    // answers it instead, so that a program that forgot to begin its frame fails its test.
+    public static void AFrameIsBegunBeforeTheNextOneIsWaitedFor()
+    {
+        using var rig = new Rig();
+        Test.Bool(rig.Session.WaitFrame(out _) == XrResult.Success);
+        Test.Bool(rig.Session.WaitFrame(out var again) == XrResult.ErrorCallOrderInvalid && again.PredictedDisplayTime == 0);
+        Test.Bool(rig.Session.BeginFrame() == XrResult.Success);
+        Test.Bool(rig.Session.WaitFrame(out _) == XrResult.Success);
+    }
+
+    // Begin and end are required whether or not the frame is drawn: a frame that should not render still goes round with no layers.
+    public static void AFrameThatShouldNotRenderStillEnds()
+    {
+        using var rig = new Rig();
+        rig.Simulated.Hide();
+        Test.Bool(rig.Instance.PollEvent(out _));
+        for (var frame = 0; frame < 3; frame++)
+        {
+            Test.Bool(rig.Session.WaitFrame(out var state) == XrResult.Success && !state.ShouldRender);
+            Test.Bool(rig.Session.BeginFrame() == XrResult.Success);
+            rig.Session.Layers.Clear();
+            Test.Bool(rig.Session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.Success);
+            Test.Int(rig.Simulated.LastFrame.Number, frame + 1);
+            Test.Int(rig.Simulated.LastFrame.LayerCount, 0);
+        }
     }
 
     public static void ViewsSitApartByTheEyeDistance()
@@ -101,6 +132,47 @@ internal static unsafe class FrameTest
         // Too few entries is answered, not thrown.
         Test.Bool(rig.Session.LocateViews(state.PredictedDisplayTime, rig.Local, eyes[..1], out _) == XrResult.ErrorSizeInsufficient);
         Test.Bool(rig.Session.LocateViews(0, rig.Local, eyes, out _) == XrResult.ErrorTimeInvalid);
+    }
+
+    // A longer span than the eyes need is a correct two-call capacity: the eyes fill its start and the rest is left alone.
+    public static void AGenerousViewSpanIsClamped()
+    {
+        using var rig = new Rig();
+        Test.Bool(rig.Session.WaitFrame(out var state) == XrResult.Success && rig.Session.BeginFrame() == XrResult.Success);
+        var marker = new View { Pose = new Posef { Orientation = Quaternion.Identity, Position = new Vector3(9f, 9f, 9f) } };
+        var views = new View[6];
+        Array.Fill(views, marker);
+        Test.Bool(rig.Session.LocateViews(state.PredictedDisplayTime, rig.Local, views, out var flags) == XrResult.Success);
+        Test.Bool(flags != ViewStateFlags.None);
+        Test.Bool(views[0].Pose.Position != marker.Pose.Position && views[1].Pose.Position != marker.Pose.Position);
+        Test.Bool(views[2].Pose.Position == marker.Pose.Position && views[5].Pose.Position == marker.Pose.Position);
+    }
+
+    // A layer that cannot be added leaves nothing behind: a swapchain it named earlier must not make a later frame look like it names a dead one.
+    public static void ARefusedLayerLeavesNoOwnerBehind()
+    {
+        using var rig = new Rig(quad: true);
+        var session = rig.Session;
+        using var temporary = session.CreateSwapchain(new SwapchainDesc { Format = ColorFormat, Width = 64, Height = 64 });
+        var views = new ProjectionView[2];
+        for (var eye = 0; eye < 2; eye++)
+            views[eye].Color = new SwapchainSubImage { Swapchain = eye == 0 ? rig.Colors[0] : temporary, Rect = FullRect };
+        var gone = session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
+        gone.Dispose();
+
+        session.Layers.Clear();
+        Test.Bool(Catch<ObjectDisposedException>(() => session.Layers.AddProjection(gone, views)) != null);
+        Test.Int(session.Layers.Count, 0);
+        Test.Bool(Catch<ObjectDisposedException>(() => session.Layers.AddQuad(gone, new SwapchainSubImage { Swapchain = temporary }, Posef.Identity, Vector2.One)) != null);
+        Test.Int(session.Layers.Count, 0);
+
+        // The temporary swapchain is gone, and a frame of live objects only still goes through.
+        temporary.Dispose();
+        var image = new SwapchainSubImage { Swapchain = rig.Quad, Rect = FullRect };
+        session.Layers.AddQuad(rig.Local, image, Posef.Identity, Vector2.One);
+        Test.Bool(session.WaitFrame(out var state) == XrResult.Success && session.BeginFrame() == XrResult.Success);
+        Test.Bool(Draw(rig.Quad!) == XrResult.Success);
+        Test.Bool(session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == XrResult.Success);
     }
 
     public static void DepthReachesTheLayer()
@@ -322,12 +394,12 @@ internal static unsafe class FrameTest
         using var rig = new Rig();
         var views = new ProjectionView[2];
         for (var frame = 0; frame < WarmUpFrames; frame++)
-            Test.Bool(RunFrame(rig, views, out _) == XrResult.Success);
+            Test.Bool(PollStateChanges(rig) && RunFrame(rig, views, out _) == XrResult.Success);
 
         var failures = 0;
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var frame = 0; frame < MeasuredFrames; frame++)
-            if (RunFrame(rig, views, out _) != XrResult.Success)
+            if (!PollStateChanges(rig) || RunFrame(rig, views, out _) != XrResult.Success)
                 failures++;
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
@@ -383,6 +455,57 @@ internal static unsafe class FrameTest
         Test.Bool(rig.Session.WaitFrame(out _) == XrResult.ErrorSessionLost);
         var refused = Catch<XrException>(() => rig.Session.CreateSwapchain(new SwapchainDesc { Format = ColorFormat, Width = 8, Height = 8 }));
         Test.Bool(refused?.Result == XrResult.ErrorSessionLost);
+    }
+
+    // The runtime goes away at once after LoseInstance: the loss-pending event can still be polled, and then every call of the loop answers
+    // ErrorInstanceLost without throwing, turning both the session and the instance lost.
+    public static void AnInstanceLossNeverThrowsInAFrame()
+    {
+        using var rig = new Rig();
+        var views = new ProjectionView[2];
+        Test.Bool(RunFrame(rig, views, out _) == XrResult.Success);
+        Test.Bool(rig.Session.WaitFrame(out var state) == XrResult.Success && rig.Session.BeginFrame() == XrResult.Success);
+        Test.Bool(!rig.Instance.IsLost);
+
+        rig.Simulated.LoseInstance();
+        Test.Bool(rig.Instance.PollEvent(out var pending) && pending.Kind == XrEventKind.InstanceLossPending);
+        Test.Bool(!rig.Instance.PollEvent(out _));
+        Test.Bool(rig.Instance.IsLost);
+
+        var lost = XrResult.ErrorInstanceLost;
+        Span<View> eyes = stackalloc View[2];
+        Test.Bool(rig.Colors[0].Acquire(out var index) == lost && index == 0);
+        Test.Bool(rig.Session.IsLost && !rig.Session.IsRunning);
+        Test.Bool(rig.Colors[0].Wait() == lost);
+        Test.Bool(rig.Colors[0].Release() == lost);
+        Test.Bool(rig.Session.LocateViews(state.PredictedDisplayTime, rig.Local, eyes, out _) == lost);
+        Test.Bool(rig.Local.Locate(rig.Local, state.PredictedDisplayTime, out _) == lost);
+        Test.Bool(rig.Session.EndFrame(state.PredictedDisplayTime, EnvironmentBlendMode.Opaque) == lost);
+        Test.Bool(rig.Session.WaitFrame(out _) == lost);
+        Test.Bool(rig.Session.BeginFrame() == lost);
+        Test.Bool(RunFrame(rig, views, out _) == lost);
+        Test.Bool(rig.Session.SyncActions([]) == lost);
+        Test.Bool(!rig.Instance.PollEvent(out _));
+
+        // Everything can still be let go of.
+        foreach (var swapchain in rig.Colors)
+            swapchain.Dispose();
+        rig.Local.Dispose();
+        rig.Session.Dispose();
+        Test.Int(rig.Simulated.LiveSessionCount, 0);
+    }
+
+    // A frame loop that polls first finds the loss from the poll alone, with no session call needed.
+    public static void AnInstanceLossIsFoundByPolling()
+    {
+        using var rig = new Rig();
+        rig.Simulated.LoseInstance();
+        Test.Bool(rig.Instance.PollEvent(out var pending) && pending.Kind == XrEventKind.InstanceLossPending);
+        Test.Bool(!rig.Instance.IsLost);
+        Test.Bool(!rig.Instance.PollEvent(out _));
+        Test.Bool(rig.Instance.IsLost);
+        Test.Bool(!rig.Session.IsLost);
+        Test.Bool(rig.Session.WaitFrame(out _) == XrResult.ErrorInstanceLost && rig.Session.IsLost);
     }
 
     public static void EveryApiHasItsFormatsAndImages()
@@ -499,7 +622,8 @@ internal static unsafe class FrameTest
         Test.Bool(Catch<ObjectDisposedException>(() => second.Wait()) != null);
         Test.Bool(Catch<ObjectDisposedException>(() => space.Locate(space, 1, out _)) != null);
         Test.Int(simulated.LiveInstanceCount, 0);
-        Test.Bool(simulated.Destroyed.Contains("xrDestroySwapchain") && simulated.Destroyed.Contains("xrDestroySpace"));
+        // Children first, the newest first: the space, then the swapchain made before it, then the session, then the instance.
+        Test.Bool(simulated.Destroyed.SequenceEqual(["xrDestroySwapchain", "xrDestroySpace", "xrDestroySwapchain", "xrDestroySession", "xrDestroyInstance"]));
 
         // Swapchains still alive when the runtime goes give their images back to their owner.
         var other = Rig.MakeInstance(simulated, depth: false);
@@ -537,6 +661,18 @@ internal static unsafe class FrameTest
             views[eye].Fov = eyes[eye].Fov;
             views[eye].Color = new SwapchainSubImage { Swapchain = rig.Colors[eye], Rect = FullRect };
         }
+    }
+
+    // What a program does at the top of every frame: poll until the runtime has nothing more. Two state changes come in each time, so the
+    // measured frames deliver events as well as ask for them. False when an event did not come or the session did not end up focused.
+    internal static bool PollStateChanges(Rig rig)
+    {
+        rig.Simulated.Unfocus();
+        rig.Simulated.Focus();
+        var events = 0;
+        while (rig.Instance.PollEvent(out _))
+            events++;
+        return events == 2 && rig.Session.State == SessionState.Focused;
     }
 
     // The whole loop of one frame. It stops at the first call that fails and gives its result.
@@ -602,25 +738,34 @@ internal static unsafe class FrameTest
     // swapchain for each eye and one for a quad.
     internal sealed class Rig : IDisposable
     {
-        public Rig(bool depth = false, bool quad = false)
+        public Rig(bool depth = false, bool quad = false, bool touchPlus = false)
         {
             Simulated = new SimulatedRuntime(Headset);
-            Instance = MakeInstance(Simulated, depth);
-            Session = MakeSession(Instance);
-            while (Session.State != SessionState.Ready)
-                Test.Bool(Instance.PollEvent(out _));
-            Session.Begin();
-            while (Instance.PollEvent(out _))
+            try
             {
-            }
-            Test.Bool(Session.State == SessionState.Focused);
+                Instance = MakeInstance(Simulated, depth, touchPlus);
+                Session = MakeSession(Instance);
+                while (Session.State != SessionState.Ready)
+                    Test.Bool(Instance.PollEvent(out _));
+                Session.Begin();
+                while (Instance.PollEvent(out _))
+                {
+                }
+                Test.Bool(Session.State == SessionState.Focused);
 
-            Local = Session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
-            Colors = [MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment), MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment)];
-            if (depth)
-                Depths = [MakeSwapchain(DepthFormat, SwapchainUsageFlags.DepthStencilAttachment), MakeSwapchain(DepthFormat, SwapchainUsageFlags.DepthStencilAttachment)];
-            if (quad)
-                Quad = MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment);
+                Local = Session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
+                Colors = [MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment), MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment)];
+                if (depth)
+                    Depths = [MakeSwapchain(DepthFormat, SwapchainUsageFlags.DepthStencilAttachment), MakeSwapchain(DepthFormat, SwapchainUsageFlags.DepthStencilAttachment)];
+                if (quad)
+                    Quad = MakeSwapchain(ColorFormat, SwapchainUsageFlags.ColorAttachment);
+            }
+            catch
+            {
+                // The simulator is one at a time: one failed set-up must not fail every test after it.
+                Release();
+                throw;
+            }
         }
 
         public SimulatedRuntime Simulated { get; }
@@ -631,8 +776,15 @@ internal static unsafe class FrameTest
         public XrSwapchain[] Depths { get; } = [];
         public XrSwapchain? Quad { get; }
 
-        public static XrInstance MakeInstance(SimulatedRuntime simulated, bool depth)
-            => XrInstance.Create(simulated.Runtime, new InstanceOptions { Extensions = depth ? [XrExtensions.D3D12, XrExtensions.Depth] : [XrExtensions.D3D12] });
+        public static XrInstance MakeInstance(SimulatedRuntime simulated, bool depth, bool touchPlus = false)
+        {
+            var extensions = new List<string> { XrExtensions.D3D12 };
+            if (depth)
+                extensions.Add(XrExtensions.Depth);
+            if (touchPlus)
+                extensions.Add(XrExtensions.TouchPlus);
+            return XrInstance.Create(simulated.Runtime, new InstanceOptions { Extensions = extensions });
+        }
 
         public static XrSession MakeSession(XrInstance instance)
         {
@@ -640,10 +792,18 @@ internal static unsafe class FrameTest
             return system!.CreateSession(GraphicsBinding.D3D12(FakeDevice, FakeQueue));
         }
 
-        public void Dispose()
+        public void Dispose() => Release();
+
+        private void Release()
         {
-            Instance.Dispose();
-            Simulated.Dispose();
+            try
+            {
+                Instance?.Dispose();
+            }
+            finally
+            {
+                Simulated.Dispose();
+            }
         }
 
         private XrSwapchain MakeSwapchain(long format, SwapchainUsageFlags usage)

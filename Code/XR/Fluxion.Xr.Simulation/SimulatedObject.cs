@@ -14,16 +14,18 @@ internal abstract class SimulatedObject(ObjectType type)
 
 /// <summary>
 /// The handles of every simulated object. A handle is a slot number in its low 32 bits, counted from one so that zero stays the null
-/// handle, and in its high 32 bits how often the slot was used, so that the handle of a destroyed object does not find the next one.
-/// Looking a handle up is an array access.
+/// handle, and in its high 32 bits a number no other handle of the process has had, so that the handle of a destroyed object, or one
+/// of an earlier simulated runtime, does not find the next object in its slot. Looking a handle up is an array access.
 /// </summary>
 internal sealed class HandleTable
 {
     private const int SlotBits = 32;
     private const int FirstCapacity = 16;
 
+    // Shared by every table of the process, so that a handle that outlived its simulator names nothing in the next one.
+    private static uint generation;
+
     private SimulatedObject?[] objects = new SimulatedObject?[FirstCapacity];
-    private uint[] uses = new uint[FirstCapacity];
     private readonly Stack<int> freeSlots = new();
     private int used;
 
@@ -36,11 +38,14 @@ internal sealed class HandleTable
             if (slot == objects.Length)
             {
                 Array.Resize(ref objects, slot * 2);
-                Array.Resize(ref uses, slot * 2);
             }
         }
         objects[slot] = item;
-        item.Handle = (ulong)++uses[slot] << SlotBits | (uint)(slot + 1);
+        // The generation is never 0: a handle with only a slot would be easy to guess and is no handle of this table.
+        var number = Interlocked.Increment(ref generation);
+        if (number == 0)
+            number = Interlocked.Increment(ref generation);
+        item.Handle = (ulong)number << SlotBits | (uint)(slot + 1);
         return item.Handle;
     }
 

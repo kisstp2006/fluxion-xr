@@ -27,8 +27,10 @@ using var left = session.CreateSwapchain(new SwapchainDesc { Usage = SwapchainUs
 
 while (running)
 {
-    while (instance.PollEvent(out var xrEvent))        // Ready: session.Begin(); Stopping: session.End()
+    while (instance.PollEvent(out var xrEvent))        // never throws; Ready: session.Begin(); Stopping: session.End()
         Handle(xrEvent);
+    if (instance.IsLost || session.IsLost)             // the runtime went away: stop, dispose everything, start again if you like
+        break;
 
     session.WaitFrame(out var frame);
     session.BeginFrame();
@@ -46,7 +48,7 @@ while (running)
 }
 ```
 
-Mistakes in setup throw `XrException`, which carries the `XrResult` and the name of the call. The calls of a frame (wait, begin and end frame, locate views and spaces, acquire, wait and release images, sync, action states and haptics) return the `XrResult` instead, so a session the runtime loses never throws in the middle of a frame: `session.IsLost` turns true and everything can still be disposed, in any order. Disposing the instance disposes what hangs from it, children first.
+Mistakes in setup throw `XrException`, which carries the `XrResult` and the name of the call. The calls of a frame (wait, begin and end frame, locate views and spaces, acquire, wait and release images, sync, action states and haptics) return the `XrResult` instead, so a session the runtime loses never throws in the middle of a frame: `session.IsLost` turns true and everything can still be disposed, in any order. `PollEvent` is part of the loop and never throws for the runtime's answers either: it says false when it has no event or cannot get one. A lost instance (`ErrorInstanceLost`, which the runtime announces ahead with an `InstanceLossPending` event) turns `instance.IsLost` and the `IsLost` of every session true, from the poll or from any call of the frame. A frame goes round wait, begin and end also when `ShouldRender` is false, ending with no layers. Disposing the instance disposes what hangs from it, children first.
 
 ## Finding the runtime
 
@@ -54,7 +56,7 @@ Mistakes in setup throw `XrException`, which carries the `XrResult` and the name
 
 ## The simulated runtime
 
-`Fluxion.Xr.Simulation` is an OpenXR runtime written in C#: its `xrGetInstanceProcAddr` hands out `[UnmanagedCallersOnly]` functions, so a program under test goes through the same code path as with a real runtime, with no headset and no service. It has a headset to configure (`SimulatedHeadset`: eye sizes, fields of view, refresh rates, controllers), a head and hands to move, inputs to set, haptics to read back, and events to send (`Show`, `Focus`, `Hide`, `Stop`, `Lose`). A swapchain's images come from an `ISimulatedImages`: the default are handles with nothing behind them, and a program that draws into them gives its own, made on its own graphics device, as `Tools/XrCheck` does.
+`Fluxion.Xr.Simulation` is an OpenXR runtime written in C#: its `xrGetInstanceProcAddr` hands out `[UnmanagedCallersOnly]` functions, so a program under test goes through the same code path as with a real runtime, with no headset and no service. It has a headset to configure (`SimulatedHeadset`: eye sizes, fields of view, refresh rates, controllers), a head and hands to move, inputs to set, haptics to read back, and events to send (`Show`, `Focus`, `Hide`, `Stop`, `Lose`, `LoseInstance`). It is stricter than a real runtime in places, so that a program that passes its tests works in the headset: it answers `ErrorCallOrderInvalid` to a second `WaitFrame` before `BeginFrame` (a real runtime blocks), refuses a second session on an instance and an interaction profile the instance has no extension for, keeps an action set that was attached fixed for good, and refuses a layer whose swapchain released no image in the frame. For Vulkan it asks the application's own loader, through the Vulkan instance `xrCreateVulkanInstanceKHR` made, for the physical devices and picks the one on the simulated adapter. A swapchain's images come from an `ISimulatedImages`: the default are handles with nothing behind them, and a program that draws into them gives its own, made on its own graphics device, as `Tools/XrCheck` does.
 
 ```csharp
 using var simulated = new SimulatedRuntime(SimulatedHeadset.Default);
