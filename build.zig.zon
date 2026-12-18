@@ -5,7 +5,13 @@
     .version = "0.1.0",
     .minimum_zig_version = "0.17.0",
     .fingerprint = 0x6f7edb14288f4f5f,
-    .dependencies = .{},
+    .dependencies = .{
+        .fluxion_rhi = .{
+            .url = "git+https://github.com/kisstp2006/fluxion-rhi#33d7ccfce2f8dbe6454e9a5564ba28bdf0a384df",
+            .hash = "fluxion_rhi-0.8.0--pvwD_n0FQAnwY5ChwvYUTPKLkr6n_4TcCsNk0AQE5Ey",
+            .lazy = true,
+        },
+    },
     .paths = .{
         "build.zig",
         "build.zig.zon",

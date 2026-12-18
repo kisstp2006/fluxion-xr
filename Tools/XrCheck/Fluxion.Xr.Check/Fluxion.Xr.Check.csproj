@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- fluxion-rhi: `zig build xrcheck` passes the one build.zig.zon pins; by hand, a checkout beside this one. -->
+    <FluxionRhiRoot Condition="'$(FluxionRhiRoot)' == ''">$(MSBuildThisFileDirectory)../../../../fluxion-rhi</FluxionRhiRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../Code/XR/Fluxion.Xr/Fluxion.Xr.csproj" />
+    <ProjectReference Include="../../../Code/XR/Fluxion.Xr.Simulation/Fluxion.Xr.Simulation.csproj" />
+    <ProjectReference Include="$(FluxionRhiRoot)/Code/RendererRHI/Managed/Fluxion.Rhi/Fluxion.Rhi.csproj" />
+  </ItemGroup>
+</Project>

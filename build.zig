@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 
 const tests = "UnitTests/XrTest/Fluxion.Xr.Tests/Fluxion.Xr.Tests.csproj";
+const xrcheck = "Tools/XrCheck/Fluxion.Xr.Check/Fluxion.Xr.Check.csproj";
 
 // The library is C#: Zig only drives dotnet, so that the build is the same
 // command as in the other Fluxion libraries.
@@ -24,6 +26,29 @@ pub fn build(b: *std.Build) void {
     // Zig does not see the C# sources, so dotnet decides what is out of date.
     run.has_side_effects = true;
     test_step.dependOn(&run.step);
+
+    // zig build test-aot [-- Group/Name ...]: the same tests, compiled ahead of
+    // time as the engine is, which also proves nothing in the library needs the
+    // JIT, reflection or code the trimmer would remove.
+    const aot_step = b.step("test-aot", "Run the tests compiled ahead of time (NativeAOT)");
+    const published = publishAot(b, dotnet, tests);
+    const run_aot = std.Build.Step.Run.create(b, "run the tests ahead of time");
+    run_aot.addFileArg(published.path(b, exe("Fluxion.Xr.Tests")));
+    run_aot.addPassthruArgs();
+    run_aot.has_side_effects = true;
+    aot_step.dependOn(&run_aot.step);
+
+    // zig build xrcheck [-- --seconds N --simulated]: draws a colour into each
+    // eye of the connected headset through Fluxion RHI, and prints what the
+    // runtime offered and how the frames went. Only this tool needs Fluxion
+    // RHI, so the library and its tests build without it.
+    const xrcheck_step = b.step("xrcheck", "Draw a colour into each eye of a headset, real or --simulated");
+    if (b.lazyDependency("fluxion_rhi", .{ .target = target })) |rhi| {
+        const run_check = dotnetRun(b, dotnet, xrcheck, rhi);
+        run_check.addArg("--");
+        run_check.addPassthruArgs();
+        xrcheck_step.dependOn(&run_check.step);
+    }
 
     // zig build test-layout -Dopenxr-include=<dir>: layout.c is compiled against
     // Khronos's headers, which are never copied into this repo, and prints what
@@ -47,4 +72,37 @@ pub fn build(b: *std.Build) void {
     run_layout.addFileArg(layout_file);
     run_layout.has_side_effects = true;
     layout_step.dependOn(&run_layout.step);
+}
+
+fn exe(comptime name: []const u8) []const u8 {
+    return if (builtin.os.tag == .windows) name ++ ".exe" else name;
+}
+
+fn dotnetRun(b: *std.Build, dotnet: []const u8, project: []const u8, rhi: *std.Build.Dependency) *std.Build.Step.Run {
+    const run = b.addSystemCommand(&.{ dotnet, "run", "--configuration", "Release", "--project" });
+    run.addFileArg(b.path(project));
+    // Where the project finds Fluxion RHI and its shared library: in the
+    // package Zig fetched and built, not beside this checkout.
+    run.addDirectoryArg2(rhi.path(""), .{ .prefix = "--property:FluxionRhiRoot=", .make_absolute = true });
+    run.addDirectoryArg2(nativeOf(rhi, "fluxion_rhi").getEmittedBin().dirname(), .{ .prefix = "--property:FluxionRhiNativeDir=", .make_absolute = true });
+    // Zig does not see the C# sources, so dotnet decides what is out of date.
+    run.has_side_effects = true;
+    return run;
+}
+
+fn publishAot(b: *std.Build, dotnet: []const u8, project: []const u8) std.Build.LazyPath {
+    const publish = b.addSystemCommand(&.{ dotnet, "publish", "--configuration", "Release", "--use-current-runtime", "--property:PublishAot=true" });
+    publish.addFileArg(b.path(project));
+    publish.has_side_effects = true;
+    return publish.addOutputDirectoryArg2("aot", .{ .prefix = "--output=", .make_absolute = true });
+}
+
+/// A library a dependency builds for its `native` step.
+fn nativeOf(dep: *std.Build.Dependency, name: []const u8) *std.Build.Step.Compile {
+    const native = dep.builder.top_level_steps.get("native") orelse @panic("no native step");
+    for (native.step.dependencies.items) |step| {
+        const install = step.cast(std.Build.Step.InstallArtifact) orelse continue;
+        if (std.mem.eql(u8, install.artifact.name, name)) return install.artifact;
+    }
+    std.debug.panic("no {s} in the native step", .{name});
 }
