@@ -128,19 +128,20 @@ internal sealed class HeadsetCheck(int seconds, bool simulated)
             Console.WriteLine($"Swapchain formats: {string.Join(", ", session.SwapchainFormats.ToArray())}");
             Console.WriteLine($"Refresh rates: {(session.RefreshRates.Length == 0 ? "not reported" : string.Join(", ", session.RefreshRates.ToArray()))}");
 
-            MakeSwapchains(view);
-            local = session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
-            AttachPoseActions(instance);
-
+            // Everything made from here on is let go of in TearDown, whichever step fails: the wrapped images before their swapchains.
             try
             {
+                MakeSwapchains(view);
+                local = session.CreateReferenceSpace(ReferenceSpaceType.Local, Posef.Identity);
+                AttachPoseActions(instance);
                 DrawFrames(instance);
+                ReportWhileLive(instance);
             }
             finally
             {
                 TearDown(instance);
             }
-            Report(instance);
+            Console.WriteLine(failed || framesEnded == 0 ? "RESULT: FAILED" : "RESULT: OK");
         }
         return failed || framesEnded == 0 ? Failed : Succeeded;
     }
@@ -375,13 +376,21 @@ internal sealed class HeadsetCheck(int seconds, bool simulated)
         }
     }
 
-    private void Report(XrInstance instance)
+    /// <summary>Prints what the session knows while it is still alive; a lost session cannot be asked, and the counts are printed regardless.</summary>
+    private void ReportWhileLive(XrInstance instance)
     {
-        var right = instance.StringToPath(XrPaths.RightHand);
-        var profile = session.CurrentInteractionProfile(right);
-        Console.WriteLine($"Interaction profile, right hand: {(profile == 0 ? "none yet (no controller is on)" : instance.PathToString(profile))}");
+        string profileText;
+        try
+        {
+            var profile = session.IsLost ? 0 : session.CurrentInteractionProfile(instance.StringToPath(XrPaths.RightHand));
+            profileText = profile == 0 ? "none yet (no controller is on)" : instance.PathToString(profile);
+        }
+        catch (XrException refused)
+        {
+            profileText = $"not available ({refused.Result})";
+        }
+        Console.WriteLine($"Interaction profile, right hand: {profileText}");
         Console.WriteLine($"Frames ended: {framesEnded}; frames that should render: {framesRendered}; longest gap between WaitFrame returns: {longestGap:F1} ms");
-        Console.WriteLine(failed || framesEnded == 0 ? "RESULT: FAILED" : "RESULT: OK");
     }
 
     private void Fail(string reason)

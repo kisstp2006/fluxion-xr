@@ -81,7 +81,7 @@ zig build test                                          # on .NET 10, against th
 zig build test-aot                                      # the same, compiled ahead of time with NativeAOT
 zig build test-layout -Dopenxr-include=<include folder> # every struct size, field offset and constant against Khronos's headers
 zig build xrcheck -- --seconds 10                       # a colour into each eye of the headset on this machine
-zig build xrcheck -- --simulated --seconds 3            # the same, into a simulated headset
+zig build xrcheck -- --simulated --seconds 3            # the same, into a simulated headset, on the default adapter (the simulator's own is made up)
 ```
 
 The tests run on the simulated runtime and, where this machine has one, the installed runtime, which may have no headset connected. `test-layout` compiles a small C file of ours against the `include` folder of an OpenXR-SDK release, which is never copied here, and compares what the C compiler measures with the declarations. The tests also hold a steady frame, with and without actions, to allocating nothing.
