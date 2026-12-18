@@ -8,7 +8,7 @@ public enum XrResult
     ErrorRuntimeFailure = -2,
     ErrorApiVersionUnsupported = -4,
     ErrorInitializationFailed = -6,
-    ErrorFileAccessError = -26,
-    ErrorFileContentsInvalid = -27,
+    ErrorFileAccessError = -32,
+    ErrorFileContentsInvalid = -33,
     ErrorRuntimeUnavailable = -51,
 }

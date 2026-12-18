@@ -60,17 +60,21 @@ public sealed unsafe class XrRuntime
                 why = $"could not load {manifest.LibraryPath}, which the manifest {manifestPath} names";
                 return false;
             }
+            // A library that does not become the runtime is unloaded, so that nothing of it keeps running in the process.
             if (!NativeLibrary.TryGetExport(library, manifest.NegotiateFunction, out var negotiate))
             {
+                NativeLibrary.Free(library);
                 why = $"{manifest.LibraryPath}, which the manifest {manifestPath} names, has no {manifest.NegotiateFunction}";
                 return false;
             }
             if (!TryNegotiate((delegate* unmanaged<NegotiateLoaderInfo*, NegotiateRuntimeRequest*, XrResult>)negotiate,
                               out var apiVersion, out var getInstanceProcAddr, out why))
             {
+                NativeLibrary.Free(library);
                 why = $"{manifest.LibraryPath} refused to negotiate: {why}";
                 return false;
             }
+            // The library stays loaded for the life of the process: the runtime's functions are called through it from now on.
             runtime = new XrRuntime(manifest.Name, manifest.LibraryPath, apiVersion, getInstanceProcAddr);
             why = "";
             return true;
