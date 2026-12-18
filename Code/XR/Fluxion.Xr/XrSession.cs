@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
+using System.Numerics;
 using Fluxion.Xr.Native;
+using Native = Fluxion.Xr.Native;
 
 namespace Fluxion.Xr;
 
@@ -11,6 +13,9 @@ namespace Fluxion.Xr;
 public sealed unsafe class XrSession : IDisposable
 {
     private readonly float[] refreshRates;
+    private readonly long[] swapchainFormats;
+    private readonly ReferenceSpaceType[] referenceSpaces;
+    private readonly List<IDisposable> children = [];
     private float refreshRate;
     private bool disposed;
 
@@ -20,7 +25,22 @@ public sealed unsafe class XrSession : IDisposable
         Binding = binding;
         Handle = handle;
         refreshRates = system.Instance.Has(XrExtensions.RefreshRate) ? ReadRefreshRates() : [];
+        var functions = system.Instance.Functions;
+        swapchainFormats = Enumerate.Items<long>("xrEnumerateSwapchainFormats", null,
+            (capacity, count, items) => functions.EnumerateSwapchainFormats(handle, capacity, count, items));
+        referenceSpaces = Enumerate.Items<ReferenceSpaceType>("xrEnumerateReferenceSpaces", null,
+            (capacity, count, items) => functions.EnumerateReferenceSpaces(handle, capacity, count, items));
+        Layers = new XrFrameLayers(Math.Max((int)system.MaxLayerCount, 1), system.Instance.Has(XrExtensions.Depth));
     }
+
+    /// <summary>The layers of the frame being built, kept and reused by the session: see <see cref="XrFrameLayers"/>.</summary>
+    public XrFrameLayers Layers { get; }
+
+    /// <summary>The pixel formats the runtime makes swapchains in, in the graphics API's own numbers, the one it likes best first.</summary>
+    public ReadOnlySpan<long> SwapchainFormats => swapchainFormats;
+
+    /// <summary>The kinds of reference space the runtime has.</summary>
+    public ReadOnlySpan<ReferenceSpaceType> ReferenceSpaces => referenceSpaces;
 
     public XrSystem System { get; }
 
@@ -58,7 +78,7 @@ public sealed unsafe class XrSession : IDisposable
         }
     }
 
-    private XrFunctions Functions
+    internal XrFunctions Functions
     {
         get
         {
@@ -101,14 +121,170 @@ public sealed unsafe class XrSession : IDisposable
         Check(functions.RequestDisplayRefreshRateFB(Handle, rate), "xrRequestDisplayRefreshRateFB");
     }
 
-    /// <summary>Destroys the session. Whatever the runtime answers, the session is gone afterwards; disposing again does nothing.</summary>
+    /// <summary>
+    /// Makes a swapchain. A face count, array size, mip count or sample count of 0 in <paramref name="desc"/> means 1. Throws
+    /// <see cref="XrException"/> when the runtime refuses, for example for a format that is not in <see cref="SwapchainFormats"/>.
+    /// </summary>
+    public XrSwapchain CreateSwapchain(in SwapchainDesc desc)
+    {
+        var functions = Functions;
+        var made = desc;
+        made.SampleCount = Math.Max(made.SampleCount, 1);
+        made.FaceCount = Math.Max(made.FaceCount, 1);
+        made.ArraySize = Math.Max(made.ArraySize, 1);
+        made.MipCount = Math.Max(made.MipCount, 1);
+        var info = new SwapchainCreateInfo
+        {
+            Type = StructureType.SwapchainCreateInfo,
+            UsageFlags = made.Usage,
+            Format = made.Format,
+            SampleCount = made.SampleCount,
+            Width = made.Width,
+            Height = made.Height,
+            FaceCount = made.FaceCount,
+            ArraySize = made.ArraySize,
+            MipCount = made.MipCount,
+        };
+        ulong handle;
+        Check(functions.CreateSwapchain(Handle, &info, &handle), "xrCreateSwapchain");
+        try
+        {
+            var swapchain = new XrSwapchain(this, handle, made, ReadImages(handle));
+            Adopt(swapchain);
+            return swapchain;
+        }
+        catch
+        {
+            functions.DestroySwapchain(handle);
+            throw;
+        }
+    }
+
+    /// <summary>Makes a reference space whose origin is <paramref name="poseInSpace"/> in the runtime's own space of that kind.</summary>
+    public XrSpace CreateReferenceSpace(ReferenceSpaceType type, Posef poseInSpace)
+    {
+        var functions = Functions;
+        var info = new ReferenceSpaceCreateInfo { Type = StructureType.ReferenceSpaceCreateInfo, ReferenceSpaceType = type, PoseInReferenceSpace = poseInSpace };
+        ulong handle;
+        Check(functions.CreateReferenceSpace(Handle, &info, &handle), "xrCreateReferenceSpace");
+        var space = new XrSpace(this, handle, type);
+        Adopt(space);
+        return space;
+    }
+
+    /// <summary>The size of the play area, when the runtime has a stage and knows its bounds.</summary>
+    public bool TryGetStageBounds(out Vector2 size)
+    {
+        var functions = Functions;
+        var bounds = new Extent2Df();
+        var result = functions.GetReferenceSpaceBoundsRect(Handle, ReferenceSpaceType.Stage, &bounds);
+        size = default;
+        if (result == XrResult.Success)
+        {
+            size = new Vector2(bounds.Width, bounds.Height);
+            return true;
+        }
+        if (result == XrResult.SpaceBoundsUnavailable || result == XrResult.ErrorReferenceSpaceUnsupported)
+            return false;
+        Check(result, "xrGetReferenceSpaceBoundsRect");
+        return false;
+    }
+
+    /// <summary>
+    /// Waits until the runtime wants the next frame, and says when it will be shown. The frame calls of this session, this one to
+    /// <see cref="LocateViews"/>, answer an <see cref="XrResult"/> and never throw for the runtime's answers: a lost session answers
+    /// <see cref="XrResult.ErrorSessionLost"/> and turns <see cref="IsLost"/> true.
+    /// </summary>
+    public XrResult WaitFrame(out FrameState state)
+    {
+        var functions = Functions;
+        var info = new FrameWaitInfo { Type = StructureType.FrameWaitInfo };
+        var native = new Native.FrameState { Type = StructureType.FrameState };
+        var result = Track(functions.WaitFrame(Handle, &info, &native));
+        state = result < 0
+            ? default
+            : new FrameState
+            {
+                PredictedDisplayTime = native.PredictedDisplayTime,
+                PredictedDisplayPeriod = native.PredictedDisplayPeriod,
+                ShouldRender = native.ShouldRender != XrConstants.False,
+            };
+        return result;
+    }
+
+    /// <summary>Starts the frame <see cref="WaitFrame"/> announced. The runtime answers <see cref="XrResult.FrameDiscarded"/> when the previous frame was never ended.</summary>
+    public XrResult BeginFrame()
+    {
+        var functions = Functions;
+        var info = new FrameBeginInfo { Type = StructureType.FrameBeginInfo };
+        return Track(functions.BeginFrame(Handle, &info));
+    }
+
+    /// <summary>Shows <see cref="Layers"/>. The display time is the one <see cref="WaitFrame"/> predicted for the frame.</summary>
+    public XrResult EndFrame(long displayTime, EnvironmentBlendMode blendMode)
+    {
+        var functions = Functions;
+        var info = new FrameEndInfo
+        {
+            Type = StructureType.FrameEndInfo,
+            DisplayTime = displayTime,
+            EnvironmentBlendMode = blendMode,
+            LayerCount = (uint)Layers.Count,
+            Layers = Layers.Pointers,
+        };
+        return Track(functions.EndFrame(Handle, &info));
+    }
+
+    /// <summary>
+    /// Locates the eyes in <paramref name="space"/> at <paramref name="displayTime"/>: one entry of <paramref name="views"/> for each eye
+    /// of the primary stereo configuration, and no more than four.
+    /// </summary>
+    public XrResult LocateViews(long displayTime, XrSpace space, Span<View> views, out ViewStateFlags flags)
+    {
+        var functions = Functions;
+        ArgumentNullException.ThrowIfNull(space);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(views.Length, XrFrameLayers.MaxViewsPerProjection);
+        var info = new ViewLocateInfo
+        {
+            Type = StructureType.ViewLocateInfo,
+            ViewConfigurationType = ViewConfigurationType.PrimaryStereo,
+            DisplayTime = displayTime,
+            Space = space.LiveHandle,
+        };
+        var state = new ViewState { Type = StructureType.ViewState };
+        var native = stackalloc Native.View[XrFrameLayers.MaxViewsPerProjection];
+        for (var index = 0; index < views.Length; index++)
+            native[index] = new Native.View { Type = StructureType.View };
+
+        uint count;
+        var result = Track(functions.LocateViews(Handle, &info, &state, (uint)views.Length, &count, native));
+        flags = ViewStateFlags.None;
+        if (result < 0)
+            return result;
+        flags = state.ViewStateFlags;
+        for (var index = 0; index < Math.Min(count, (uint)views.Length); index++)
+            views[index] = new View { Pose = native[index].Pose, Fov = native[index].Fov };
+        return result;
+    }
+
+    /// <summary>
+    /// Destroys the session, the swapchains and spaces made from it first. Whatever the runtime answers, the session is gone afterwards;
+    /// disposing again does nothing.
+    /// </summary>
     public void Dispose()
     {
         if (disposed)
             return;
         var functions = Functions;
+        while (children.Count > 0)
+        {
+            var child = children[^1];
+            children.RemoveAt(children.Count - 1);
+            child.Dispose();
+        }
         disposed = true;
         functions.DestroySession(Handle);
+        Layers.Free();
         System.Instance.Release(this);
     }
 
@@ -116,14 +292,52 @@ public sealed unsafe class XrSession : IDisposable
     {
         State = state;
         if (state == SessionState.LossPending)
-            IsLost = true;
+            MarkLost();
     }
+
+    /// <summary>Makes the session a lost one: it cannot run any more, and the runtime answers its calls with <see cref="XrResult.ErrorSessionLost"/>.</summary>
+    private void MarkLost()
+    {
+        IsLost = true;
+        IsRunning = false;
+    }
+
+    /// <summary>Notes what a call answered, a loss included, and gives the answer back.</summary>
+    internal XrResult Track(XrResult result)
+    {
+        if (result == XrResult.ErrorSessionLost || result == XrResult.SessionLossPending)
+            MarkLost();
+        return result;
+    }
+
+    /// <summary>Makes the session responsible for disposing <paramref name="child"/> before itself.</summary>
+    internal void Adopt(IDisposable child) => children.Add(child);
+
+    /// <summary>Lets go of a child that was disposed on its own.</summary>
+    internal void Release(IDisposable child) => children.Remove(child);
 
     private void Check(XrResult result, string call)
     {
-        if (result == XrResult.ErrorSessionLost)
-            IsLost = true;
+        Track(result);
         XrException.ThrowIfFailed(result, call);
+    }
+
+    private nint[] ReadImages(ulong swapchain)
+    {
+        var functions = System.Instance.Functions;
+        return Binding.Api switch
+        {
+            GraphicsApi.D3D11 => ReadImages<SwapchainImageD3D11KHR>(functions, swapchain, StructureType.SwapchainImageD3D11KHR, image => (nint)image.Texture),
+            GraphicsApi.D3D12 => ReadImages<SwapchainImageD3D12KHR>(functions, swapchain, StructureType.SwapchainImageD3D12KHR, image => (nint)image.Texture),
+            _ => ReadImages<SwapchainImageVulkan2KHR>(functions, swapchain, StructureType.SwapchainImageVulkan2KHR, image => (nint)image.Image),
+        };
+    }
+
+    private static nint[] ReadImages<T>(XrFunctions functions, ulong swapchain, StructureType type, Func<T, nint> handle) where T : unmanaged
+    {
+        var images = Enumerate.Items<T>("xrEnumerateSwapchainImages", type,
+            (capacity, count, items) => functions.EnumerateSwapchainImages(swapchain, capacity, count, (SwapchainImageBaseHeader*)items));
+        return Array.ConvertAll(images, image => handle(image));
     }
 
     private float[] ReadRefreshRates()

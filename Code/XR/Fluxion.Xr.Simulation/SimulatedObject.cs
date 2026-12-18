@@ -62,8 +62,46 @@ internal sealed class HandleTable
         freeSlots.Push(slot);
     }
 
-    /// <summary>Every live object of the kind.</summary>
-    internal IEnumerable<T> All<T>() where T : SimulatedObject => objects.OfType<T>();
+    /// <summary>Every live object of the kind. Walking it allocates nothing.</summary>
+    internal Live<T> All<T>() where T : SimulatedObject => new(objects, used);
+
+    /// <summary>The objects of one kind in a table, as something a <c>foreach</c> walks with a struct enumerator.</summary>
+    internal readonly struct Live<T>(SimulatedObject?[] objects, int used) : IEnumerable<T> where T : SimulatedObject
+    {
+        public Enumerator GetEnumerator() => new(objects, used);
+
+        IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        internal struct Enumerator(SimulatedObject?[] objects, int used) : IEnumerator<T>
+        {
+            private int slot = -1;
+
+            public T Current { get; private set; } = null!;
+
+            object System.Collections.IEnumerator.Current => Current;
+
+            public bool MoveNext()
+            {
+                while (++slot < used)
+                {
+                    if (objects[slot] is T item)
+                    {
+                        Current = item;
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            public void Reset() => slot = -1;
+
+            public void Dispose()
+            {
+            }
+        }
+    }
 
     internal void Clear()
     {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+using System.Numerics;
 using Fluxion.Xr.Native;
 
 namespace Fluxion.Xr.Simulation;
@@ -16,6 +17,17 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// <summary>The system id the simulated headset has in every instance.</summary>
     internal const ulong SystemId = 1;
 
+    /// <summary>How many images each swapchain has.</summary>
+    public const int ImagesPerSwapchain = 3;
+
+    /// <summary>Where the scripted head starts: standing, at this height in metres.</summary>
+    private const float StandingEyeHeight = 1.6f;
+
+    /// <summary>The refresh rate frames last by when the headset names none, in hertz.</summary>
+    private const float FallbackRefreshRate = 60f;
+
+    private const double NanosecondsPerSecond = 1e9;
+
     private static SimulatedRuntime? current;
 
     private readonly object extensionsLock = new();
@@ -24,10 +36,17 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     private long time;
 
     /// <summary>Makes the simulated runtime. Throws <see cref="InvalidOperationException"/> while another one lives.</summary>
-    public SimulatedRuntime(SimulatedHeadset headset)
+    public SimulatedRuntime(SimulatedHeadset headset) : this(headset, new PlaceholderImages())
+    {
+    }
+
+    /// <summary>Makes the simulated runtime with swapchain images from <paramref name="images"/>.</summary>
+    public SimulatedRuntime(SimulatedHeadset headset, ISimulatedImages images)
     {
         ArgumentNullException.ThrowIfNull(headset);
+        ArgumentNullException.ThrowIfNull(images);
         Headset = headset;
+        Images = images;
         Extensions = [XrExtensions.D3D11, XrExtensions.D3D12, XrExtensions.Vulkan2, XrExtensions.Depth, XrExtensions.RefreshRate, XrExtensions.TouchPlus];
         if (Interlocked.CompareExchange(ref current, this, null) != null)
             throw new InvalidOperationException("A simulated runtime already exists: dispose it before making another.");
@@ -41,6 +60,21 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     public XrRuntime Runtime { get; }
 
     public SimulatedHeadset Headset { get; }
+
+    /// <summary>Where the swapchains' images come from.</summary>
+    public ISimulatedImages Images { get; }
+
+    /// <summary>The runtime's clock, in nanoseconds: it starts at zero and moves forward with every frame waited for and every event told.</summary>
+    public long Time => Volatile.Read(ref time);
+
+    /// <summary>
+    /// Where the head is in the room, in the local and the stage space. The test moves it; the next time the eyes are located they sit
+    /// where this puts them.
+    /// </summary>
+    public Posef Head { get; set; } = new() { Orientation = Quaternion.Identity, Position = new Vector3(0f, StandingEyeHeight, 0f) };
+
+    /// <summary>What the last <c>xrEndFrame</c> showed. The same object is kept up to date: read it before the next frame ends.</summary>
+    public SimulatedFrame LastFrame { get; } = new();
 
     /// <summary>Whether a headset is connected. While it is not, <c>xrGetSystem</c> answers <see cref="XrResult.ErrorFormFactorUnavailable"/>.</summary>
     public bool HeadsetConnected { get; set; } = true;
@@ -129,6 +163,13 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// <summary>A moment later than any the runtime has given: its events carry them, so that they come in order.</summary>
     internal long NextTime() => Interlocked.Add(ref time, 1_000_000);
 
+    /// <summary>Moves the clock by one display period at the given refresh rate, and gives the new time and the period.</summary>
+    internal long AdvanceOneFrame(float refreshRate, out long period)
+    {
+        period = (long)(NanosecondsPerSecond / (refreshRate > 0f ? refreshRate : FallbackRefreshRate));
+        return Interlocked.Add(ref time, period);
+    }
+
     internal void RecordDestruction(string function)
     {
         lock (destroyed)
@@ -165,6 +206,8 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     {
         if (Interlocked.CompareExchange(ref current, null, this) != this)
             return;
+        foreach (var swapchain in Handles.All<SimulatedSwapchain>())
+            Images.Destroy(swapchain.Session.Binding, swapchain.Images);
         Handles.Clear();
     }
 }

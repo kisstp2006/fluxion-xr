@@ -11,7 +11,7 @@ namespace Fluxion.Xr.Simulation;
 /// The simulated runtime's functions, as the C ABI has them, and the table that gives them out by name. Each answers the way the
 /// specification says a runtime does: a null pointer, a wrong structure type or a stale handle is refused rather than trusted.
 /// </summary>
-internal static unsafe class Entry
+internal static unsafe partial class Entry
 {
     // The functions that exist before an instance does, which a null instance handle may ask for.
     private static readonly byte[][] GlobalFunctionNames =
@@ -35,6 +35,22 @@ internal static unsafe class Entry
         new("xrBeginSession", (nint)(delegate* unmanaged<ulong, SessionBeginInfo*, XrResult>)&BeginSession),
         new("xrEndSession", (nint)(delegate* unmanaged<ulong, XrResult>)&EndSession),
         new("xrRequestExitSession", (nint)(delegate* unmanaged<ulong, XrResult>)&RequestExitSession),
+        new("xrCreateSwapchain", (nint)(delegate* unmanaged<ulong, SwapchainCreateInfo*, ulong*, XrResult>)&CreateSwapchain),
+        new("xrDestroySwapchain", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroySwapchain),
+        new("xrEnumerateSwapchainFormats", (nint)(delegate* unmanaged<ulong, uint, uint*, long*, XrResult>)&EnumerateSwapchainFormats),
+        new("xrEnumerateSwapchainImages", (nint)(delegate* unmanaged<ulong, uint, uint*, SwapchainImageBaseHeader*, XrResult>)&EnumerateSwapchainImages),
+        new("xrAcquireSwapchainImage", (nint)(delegate* unmanaged<ulong, SwapchainImageAcquireInfo*, uint*, XrResult>)&AcquireSwapchainImage),
+        new("xrWaitSwapchainImage", (nint)(delegate* unmanaged<ulong, SwapchainImageWaitInfo*, XrResult>)&WaitSwapchainImage),
+        new("xrReleaseSwapchainImage", (nint)(delegate* unmanaged<ulong, SwapchainImageReleaseInfo*, XrResult>)&ReleaseSwapchainImage),
+        new("xrEnumerateReferenceSpaces", (nint)(delegate* unmanaged<ulong, uint, uint*, ReferenceSpaceType*, XrResult>)&EnumerateReferenceSpaces),
+        new("xrCreateReferenceSpace", (nint)(delegate* unmanaged<ulong, ReferenceSpaceCreateInfo*, ulong*, XrResult>)&CreateReferenceSpace),
+        new("xrGetReferenceSpaceBoundsRect", (nint)(delegate* unmanaged<ulong, ReferenceSpaceType, Extent2Df*, XrResult>)&GetReferenceSpaceBoundsRect),
+        new("xrDestroySpace", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroySpace),
+        new("xrLocateSpace", (nint)(delegate* unmanaged<ulong, ulong, long, Native.SpaceLocation*, XrResult>)&LocateSpace),
+        new("xrWaitFrame", (nint)(delegate* unmanaged<ulong, FrameWaitInfo*, Native.FrameState*, XrResult>)&WaitFrame),
+        new("xrBeginFrame", (nint)(delegate* unmanaged<ulong, FrameBeginInfo*, XrResult>)&BeginFrame),
+        new("xrEndFrame", (nint)(delegate* unmanaged<ulong, FrameEndInfo*, XrResult>)&EndFrame),
+        new("xrLocateViews", (nint)(delegate* unmanaged<ulong, ViewLocateInfo*, ViewState*, uint, uint*, Native.View*, XrResult>)&LocateViews),
         new("xrEnumerateDisplayRefreshRatesFB", (nint)(delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)&EnumerateDisplayRefreshRates, XrExtensions.RefreshRate),
         new("xrGetDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float*, XrResult>)&GetDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrRequestDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float, XrResult>)&RequestDisplayRefreshRate, XrExtensions.RefreshRate),
@@ -53,7 +69,7 @@ internal static unsafe class Entry
     private const int Direct3DFeatureLevel11 = 0xB000;
     private const uint AdapterLuidLowPart = 0x2A2A;
     private const int AdapterLuidHighPart = 1;
-    private const int MaxLayerCount = 16;
+    private const int MaxLayerCount = SimulatedFrame.MaxLayers;
     private const uint VendorId = 0x1AF4;
     private const uint RecommendedSamples = 1;
     private const uint MaxSamples = 4;
@@ -437,25 +453,30 @@ internal static unsafe class Entry
 
         // The chain must hold one graphics binding; structures of other kinds in it are not this function's business.
         GraphicsApi? api = null;
+        GraphicsBinding binding = default;
         var bindingUsable = false;
         for (var link = (ChainHeader*)info->Next; link != null; link = (ChainHeader*)link->Next)
         {
             GraphicsApi bindingApi;
             bool usable;
+            GraphicsBinding linkBinding;
             switch (link->Type)
             {
                 case StructureType.GraphicsBindingD3D11KHR:
                     bindingApi = GraphicsApi.D3D11;
                     usable = ((GraphicsBindingD3D11KHR*)link)->Device != null;
+                    linkBinding = GraphicsBinding.D3D11((nint)((GraphicsBindingD3D11KHR*)link)->Device);
                     break;
                 case StructureType.GraphicsBindingD3D12KHR:
                     bindingApi = GraphicsApi.D3D12;
                     usable = ((GraphicsBindingD3D12KHR*)link)->Device != null && ((GraphicsBindingD3D12KHR*)link)->Queue != null;
+                    linkBinding = GraphicsBinding.D3D12((nint)((GraphicsBindingD3D12KHR*)link)->Device, (nint)((GraphicsBindingD3D12KHR*)link)->Queue);
                     break;
                 case StructureType.GraphicsBindingVulkan2KHR:
                     var vulkan = (GraphicsBindingVulkan2KHR*)link;
                     bindingApi = GraphicsApi.Vulkan;
                     usable = vulkan->Instance != 0 && vulkan->PhysicalDevice != 0 && vulkan->Device != 0;
+                    linkBinding = GraphicsBinding.Vulkan(vulkan->Instance, vulkan->PhysicalDevice, vulkan->Device, vulkan->QueueFamilyIndex, vulkan->QueueIndex);
                     break;
                 default:
                     continue;
@@ -463,6 +484,7 @@ internal static unsafe class Entry
             if (api != null)
                 return XrResult.ErrorValidationFailure;
             api = bindingApi;
+            binding = linkBinding;
             bindingUsable = usable;
         }
         if (api is not { } graphicsApi)
@@ -477,7 +499,7 @@ internal static unsafe class Entry
 
         var runtime = SimulatedRuntime.Current!;
         var rates = runtime.Headset.RefreshRates;
-        var simulatedSession = new SimulatedSession(simulatedInstance, rates.Length > 0 ? rates[0] : 0f);
+        var simulatedSession = new SimulatedSession(simulatedInstance, binding, rates.Length > 0 ? rates[0] : 0f);
         *session = runtime.Handles.Add(simulatedSession);
         simulatedSession.Tell(SessionState.Idle);
         simulatedSession.Tell(SessionState.Ready);
@@ -494,6 +516,13 @@ internal static unsafe class Entry
             return XrResult.ErrorHandleInvalid;
         if (runtime.FailSessionDestruction)
             return XrResult.ErrorRuntimeFailure;
+        // The swapchains and spaces of a session go with it.
+        foreach (var swapchain in simulatedSession.Swapchains)
+            ReleaseSwapchain(runtime, swapchain);
+        simulatedSession.Swapchains.Clear();
+        foreach (var space in simulatedSession.Spaces)
+            runtime.Handles.Remove(space);
+        simulatedSession.Spaces.Clear();
         runtime.Handles.Remove(simulatedSession);
         return XrResult.Success;
     }
@@ -516,6 +545,7 @@ internal static unsafe class Entry
             return XrResult.ErrorViewConfigurationTypeUnsupported;
 
         simulatedSession.Running = true;
+        simulatedSession.ResetFrames();
         simulatedSession.Tell(SessionState.Synchronized);
         simulatedSession.Tell(SessionState.Visible);
         simulatedSession.Tell(SessionState.Focused);
@@ -536,6 +566,7 @@ internal static unsafe class Entry
             return XrResult.ErrorSessionNotStopping;
 
         simulatedSession.Running = false;
+        simulatedSession.ResetFrames();
         simulatedSession.Tell(SessionState.Idle);
         if (simulatedSession.ExitRequested)
             simulatedSession.Tell(SessionState.Exiting);

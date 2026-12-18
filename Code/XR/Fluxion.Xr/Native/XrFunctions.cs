@@ -45,6 +45,25 @@ public sealed unsafe class XrFunctions
     public delegate* unmanaged<ulong, XrResult> EndSession;
     public delegate* unmanaged<ulong, XrResult> RequestExitSession;
 
+    public delegate* unmanaged<ulong, SwapchainCreateInfo*, ulong*, XrResult> CreateSwapchain;
+    public delegate* unmanaged<ulong, XrResult> DestroySwapchain;
+    public delegate* unmanaged<ulong, uint, uint*, long*, XrResult> EnumerateSwapchainFormats;
+    public delegate* unmanaged<ulong, uint, uint*, SwapchainImageBaseHeader*, XrResult> EnumerateSwapchainImages;
+    public delegate* unmanaged<ulong, SwapchainImageAcquireInfo*, uint*, XrResult> AcquireSwapchainImage;
+    public delegate* unmanaged<ulong, SwapchainImageWaitInfo*, XrResult> WaitSwapchainImage;
+    public delegate* unmanaged<ulong, SwapchainImageReleaseInfo*, XrResult> ReleaseSwapchainImage;
+
+    public delegate* unmanaged<ulong, uint, uint*, ReferenceSpaceType*, XrResult> EnumerateReferenceSpaces;
+    public delegate* unmanaged<ulong, ReferenceSpaceCreateInfo*, ulong*, XrResult> CreateReferenceSpace;
+    public delegate* unmanaged<ulong, ReferenceSpaceType, Extent2Df*, XrResult> GetReferenceSpaceBoundsRect;
+    public delegate* unmanaged<ulong, XrResult> DestroySpace;
+    public delegate* unmanaged<ulong, ulong, long, SpaceLocation*, XrResult> LocateSpace;
+
+    public delegate* unmanaged<ulong, FrameWaitInfo*, FrameState*, XrResult> WaitFrame;
+    public delegate* unmanaged<ulong, FrameBeginInfo*, XrResult> BeginFrame;
+    public delegate* unmanaged<ulong, FrameEndInfo*, XrResult> EndFrame;
+    public delegate* unmanaged<ulong, ViewLocateInfo*, ViewState*, uint, uint*, View*, XrResult> LocateViews;
+
     // XR_KHR_D3D11_enable
     public delegate* unmanaged<ulong, ulong, GraphicsRequirementsD3D11KHR*, XrResult> GetD3D11GraphicsRequirementsKHR;
 
@@ -82,6 +101,22 @@ public sealed unsafe class XrFunctions
             BeginSession = (delegate* unmanaged<ulong, SessionBeginInfo*, XrResult>)lookup.Required("xrBeginSession"u8),
             EndSession = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrEndSession"u8),
             RequestExitSession = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrRequestExitSession"u8),
+            CreateSwapchain = (delegate* unmanaged<ulong, SwapchainCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateSwapchain"u8),
+            DestroySwapchain = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroySwapchain"u8),
+            EnumerateSwapchainFormats = (delegate* unmanaged<ulong, uint, uint*, long*, XrResult>)lookup.Required("xrEnumerateSwapchainFormats"u8),
+            EnumerateSwapchainImages = (delegate* unmanaged<ulong, uint, uint*, SwapchainImageBaseHeader*, XrResult>)lookup.Required("xrEnumerateSwapchainImages"u8),
+            AcquireSwapchainImage = (delegate* unmanaged<ulong, SwapchainImageAcquireInfo*, uint*, XrResult>)lookup.Required("xrAcquireSwapchainImage"u8),
+            WaitSwapchainImage = (delegate* unmanaged<ulong, SwapchainImageWaitInfo*, XrResult>)lookup.Required("xrWaitSwapchainImage"u8),
+            ReleaseSwapchainImage = (delegate* unmanaged<ulong, SwapchainImageReleaseInfo*, XrResult>)lookup.Required("xrReleaseSwapchainImage"u8),
+            EnumerateReferenceSpaces = (delegate* unmanaged<ulong, uint, uint*, ReferenceSpaceType*, XrResult>)lookup.Required("xrEnumerateReferenceSpaces"u8),
+            CreateReferenceSpace = (delegate* unmanaged<ulong, ReferenceSpaceCreateInfo*, ulong*, XrResult>)lookup.Required("xrCreateReferenceSpace"u8),
+            GetReferenceSpaceBoundsRect = (delegate* unmanaged<ulong, ReferenceSpaceType, Extent2Df*, XrResult>)lookup.Required("xrGetReferenceSpaceBoundsRect"u8),
+            DestroySpace = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroySpace"u8),
+            LocateSpace = (delegate* unmanaged<ulong, ulong, long, SpaceLocation*, XrResult>)lookup.Required("xrLocateSpace"u8),
+            WaitFrame = (delegate* unmanaged<ulong, FrameWaitInfo*, FrameState*, XrResult>)lookup.Required("xrWaitFrame"u8),
+            BeginFrame = (delegate* unmanaged<ulong, FrameBeginInfo*, XrResult>)lookup.Required("xrBeginFrame"u8),
+            EndFrame = (delegate* unmanaged<ulong, FrameEndInfo*, XrResult>)lookup.Required("xrEndFrame"u8),
+            LocateViews = (delegate* unmanaged<ulong, ViewLocateInfo*, ViewState*, uint, uint*, View*, XrResult>)lookup.Required("xrLocateViews"u8),
         };
 
         if (enabledExtensions.Contains(XrExtensions.D3D11))

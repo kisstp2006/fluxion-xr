@@ -15,6 +15,9 @@ namespace Fluxion.Xr.Simulation;
 public sealed record SimulatedHeadset(string Name, uint RecommendedWidth, uint RecommendedHeight, uint MaxWidth, uint MaxHeight,
     Fovf LeftFov, Fovf RightFov, float EyeDistance, float[] RefreshRates, string InteractionProfile)
 {
+    /// <summary>The size of the play area in metres, or null for a headset that has none, whose stage bounds the runtime answers as unavailable.</summary>
+    public Extent2Df? StageBounds { get; init; } = new Extent2Df { Width = 3f, Height = 2.5f };
+
     /// <summary>A headset with the figures of a current standalone one.</summary>
     public static SimulatedHeadset Default { get; } = new("Fluxion Simulated Headset", 1832, 1920, 2064, 2208,
         new Fovf { AngleLeft = -0.9f, AngleRight = 0.8f, AngleUp = 0.9f, AngleDown = -1.0f },
