@@ -95,4 +95,4 @@ The tests run on the simulated runtime and, where this machine has one, the inst
 
 ## License
 
-BSD-3-Clause, see [LICENSE](LICENSE). The declarations are written from the published OpenXR specification: no file of Khronos's SDK is in this repo.
+MIT OR Apache-2.0, at your option, see [LICENSE-MIT](LICENSE-MIT) and [LICENSE-APACHE](LICENSE-APACHE). The declarations are written from the published OpenXR specification: no file of Khronos's SDK is in this repo.

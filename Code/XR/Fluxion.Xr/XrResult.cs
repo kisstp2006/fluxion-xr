@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr;
 
 /// <summary>What an OpenXR call answers: zero or a positive value is a success, a negative one an error.</summary>

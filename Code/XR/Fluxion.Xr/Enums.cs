@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr;
 
 /// <summary>The kind of device an application asks the runtime for.</summary>

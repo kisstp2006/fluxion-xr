@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Draws a colour into each eye of a headset, real or simulated, through Fluxion RHI, and says what the runtime offered and how the frames
 // went. Usage: xrcheck [--seconds N] [--simulated]. Exit code 0: every frame ended; 1: something failed; 2: no headset to draw into.
 namespace Fluxion.Xr.Check;

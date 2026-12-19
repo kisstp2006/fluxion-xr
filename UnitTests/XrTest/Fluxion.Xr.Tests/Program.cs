@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 // Runs the OpenXR binding's tests without a headset. Arguments are filters: a test runs when its "group/name" holds one of them, or
 // every test when there are none. "--layout <file>" names the file the layout test reads.
 using System.Diagnostics;

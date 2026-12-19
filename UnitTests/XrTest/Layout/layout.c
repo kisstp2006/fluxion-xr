@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-3-Clause */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* Prints the size of every structure, the offset of every field and the value of every constant that the C# declarations repeat,
  * one item to a line, as measured by the C compiler against Khronos's headers: "size <Type> <bytes>", "offset <Type>.<field>
  * <bytes>" and "const <NAME> <value>". The C# layout test reads the output and compares every line with its own. */

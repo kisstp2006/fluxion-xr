@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr;
 
 /// <summary>When the next frame will be shown, how long a frame lasts, and whether the program should render it.</summary>

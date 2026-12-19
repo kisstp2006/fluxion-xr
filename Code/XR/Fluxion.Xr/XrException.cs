@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr;
 
 /// <summary>An OpenXR call that failed: the result the runtime gave and the name of the call.</summary>

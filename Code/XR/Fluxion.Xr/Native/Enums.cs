@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr.Native;
 
 /// <summary>The tag at the start of each structure handed to the runtime, which says which structure it is.</summary>

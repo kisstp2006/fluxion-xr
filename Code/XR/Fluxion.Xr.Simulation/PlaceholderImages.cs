@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr.Simulation;
 
 /// <summary>Images that are only handles: every one distinct and not zero, with nothing behind it, so no graphics device is needed.</summary>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: BSD-3-Clause */
+/* SPDX-License-Identifier: MIT OR Apache-2.0 */
 /* The few Vulkan types a platform header of OpenXR names, with the sizes Vulkan gives them on a 64-bit target: handles of the
  * dispatchable kind are pointers, handles of the other kind are 64-bit integers, enums and flag sets are 32 bits, and the
  * create-info structures are only ever pointed to, so they stay incomplete. */

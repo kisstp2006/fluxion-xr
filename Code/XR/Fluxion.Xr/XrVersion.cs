@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr;
 
 /// <summary>An OpenXR version as the API packs it: the major number in bits 48 to 63, the minor in bits 32 to 47 and the patch in bits 0 to 31.</summary>

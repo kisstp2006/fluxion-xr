@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: MIT OR Apache-2.0
 namespace Fluxion.Xr.Native;
 
 /// <summary>The sizes of the fixed text buffers and of the event buffer. Text sizes count the terminating zero.</summary>
