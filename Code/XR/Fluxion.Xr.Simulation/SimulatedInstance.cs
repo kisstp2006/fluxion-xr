@@ -13,6 +13,7 @@ internal readonly struct SimulatedEvent
     internal long Time { get; init; }
     internal float FromRate { get; init; }
     internal float ToRate { get; init; }
+    internal uint ViewIndex { get; init; }
 
     internal static SimulatedEvent EventsLost(uint count) => new() { Type = StructureType.EventDataEventsLost, Count = count };
 
@@ -26,6 +27,9 @@ internal readonly struct SimulatedEvent
 
     internal static SimulatedEvent RefreshRateChanged(float from, float to)
         => new() { Type = StructureType.EventDataDisplayRefreshRateChangedFB, FromRate = from, ToRate = to };
+
+    internal static SimulatedEvent VisibilityMaskChanged(ulong session, uint viewIndex)
+        => new() { Type = StructureType.EventDataVisibilityMaskChangedKHR, Session = session, ViewIndex = viewIndex };
 
     /// <summary>Fills the event buffer the application polled with.</summary>
     internal unsafe void WriteTo(EventDataBuffer* buffer)
@@ -53,6 +57,12 @@ internal readonly struct SimulatedEvent
                 var rateChanged = (EventDataDisplayRefreshRateChangedFB*)buffer;
                 rateChanged->FromDisplayRefreshRate = FromRate;
                 rateChanged->ToDisplayRefreshRate = ToRate;
+                break;
+            case StructureType.EventDataVisibilityMaskChangedKHR:
+                var maskChanged = (EventDataVisibilityMaskChangedKHR*)buffer;
+                maskChanged->Session = Session;
+                maskChanged->ViewConfigurationType = ViewConfigurationType.PrimaryStereo;
+                maskChanged->ViewIndex = ViewIndex;
                 break;
         }
     }

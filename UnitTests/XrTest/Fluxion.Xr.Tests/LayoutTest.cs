@@ -154,6 +154,9 @@ internal static unsafe class LayoutTest
         Constant("XR_EYE_VISIBILITY_BOTH", (long)EyeVisibility.Both);
         Constant("XR_EYE_VISIBILITY_LEFT", (long)EyeVisibility.Left);
         Constant("XR_EYE_VISIBILITY_RIGHT", (long)EyeVisibility.Right);
+        Constant("XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR", (long)VisibilityMaskType.HiddenTriangleMesh);
+        Constant("XR_VISIBILITY_MASK_TYPE_VISIBLE_TRIANGLE_MESH_KHR", (long)VisibilityMaskType.VisibleTriangleMesh);
+        Constant("XR_VISIBILITY_MASK_TYPE_LINE_LOOP_KHR", (long)VisibilityMaskType.LineLoop);
         Constant("XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT", (long)SwapchainCreateFlags.ProtectedContent);
         Constant("XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT", (long)SwapchainCreateFlags.StaticImage);
         Constant("XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT", (long)SwapchainUsageFlags.ColorAttachment);
@@ -234,6 +237,8 @@ internal static unsafe class LayoutTest
         Constant("XR_TYPE_GRAPHICS_BINDING_D3D12_KHR", (long)Native.StructureType.GraphicsBindingD3D12KHR);
         Constant("XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR", (long)Native.StructureType.SwapchainImageD3D12KHR);
         Constant("XR_TYPE_GRAPHICS_REQUIREMENTS_D3D12_KHR", (long)Native.StructureType.GraphicsRequirementsD3D12KHR);
+        Constant("XR_TYPE_VISIBILITY_MASK_KHR", (long)Native.StructureType.VisibilityMaskKHR);
+        Constant("XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR", (long)Native.StructureType.EventDataVisibilityMaskChangedKHR);
         Constant("XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB", (long)Native.StructureType.EventDataDisplayRefreshRateChangedFB);
         Constant("XR_OBJECT_TYPE_UNKNOWN", (long)Native.ObjectType.Unknown);
         Constant("XR_OBJECT_TYPE_INSTANCE", (long)Native.ObjectType.Instance);
@@ -587,6 +592,18 @@ internal static unsafe class LayoutTest
             Field("XrCompositionLayerDepthInfoKHR.farZ", &item, &item.FarZ);
         }
         {
+            Native.VisibilityMaskKHR item = default;
+            Struct("XrVisibilityMaskKHR", sizeof(Native.VisibilityMaskKHR));
+            Field("XrVisibilityMaskKHR.type", &item, &item.Type);
+            Field("XrVisibilityMaskKHR.next", &item, &item.Next);
+            Field("XrVisibilityMaskKHR.vertexCapacityInput", &item, &item.VertexCapacityInput);
+            Field("XrVisibilityMaskKHR.vertexCountOutput", &item, &item.VertexCountOutput);
+            Field("XrVisibilityMaskKHR.vertices", &item, &item.Vertices);
+            Field("XrVisibilityMaskKHR.indexCapacityInput", &item, &item.IndexCapacityInput);
+            Field("XrVisibilityMaskKHR.indexCountOutput", &item, &item.IndexCountOutput);
+            Field("XrVisibilityMaskKHR.indices", &item, &item.Indices);
+        }
+        {
             Native.ActionSetCreateInfo item = default;
             Struct("XrActionSetCreateInfo", sizeof(Native.ActionSetCreateInfo));
             Field("XrActionSetCreateInfo.type", &item, &item.Type);
@@ -771,6 +788,15 @@ internal static unsafe class LayoutTest
             Field("XrEventDataInteractionProfileChanged.type", &item, &item.Type);
             Field("XrEventDataInteractionProfileChanged.next", &item, &item.Next);
             Field("XrEventDataInteractionProfileChanged.session", &item, &item.Session);
+        }
+        {
+            Native.EventDataVisibilityMaskChangedKHR item = default;
+            Struct("XrEventDataVisibilityMaskChangedKHR", sizeof(Native.EventDataVisibilityMaskChangedKHR));
+            Field("XrEventDataVisibilityMaskChangedKHR.type", &item, &item.Type);
+            Field("XrEventDataVisibilityMaskChangedKHR.next", &item, &item.Next);
+            Field("XrEventDataVisibilityMaskChangedKHR.session", &item, &item.Session);
+            Field("XrEventDataVisibilityMaskChangedKHR.viewConfigurationType", &item, &item.ViewConfigurationType);
+            Field("XrEventDataVisibilityMaskChangedKHR.viewIndex", &item, &item.ViewIndex);
         }
         {
             Native.EventDataDisplayRefreshRateChangedFB item = default;

@@ -84,6 +84,9 @@ public sealed unsafe class XrSession : IDisposable
         }
     }
 
+    /// <summary>Whether the eyes' visibility masks can be read: the instance enabled <see cref="XrExtensions.VisibilityMask"/>, which the runtime offered.</summary>
+    public bool HasVisibilityMask => System.Instance.Has(XrExtensions.VisibilityMask);
+
     internal XrFunctions Functions
     {
         get
@@ -356,6 +359,63 @@ public sealed unsafe class XrSession : IDisposable
         flags = state.ViewStateFlags;
         for (var index = 0; index < Math.Min(count, (uint)capacity); index++)
             views[index] = new View { Pose = native[index].Pose, Fov = native[index].Fov };
+        return result;
+    }
+
+    /// <summary>
+    /// Reads one eye's visibility mask of the primary stereo configuration into <paramref name="mask"/>, which keeps its arrays from one
+    /// read to the next, so a mask that needs no more room than before allocates nothing. Read it once the session is made and again at
+    /// each <see cref="XrEventKind.VisibilityMaskChanged"/> event. A runtime that has no mask for the eye gives an empty one. Like the calls
+    /// of a frame it answers an <see cref="XrResult"/> and never throws for the runtime's answers, a lost session's included, and the mask
+    /// is empty after a failure. Throws <see cref="InvalidOperationException"/> without <see cref="HasVisibilityMask"/>, and
+    /// <see cref="ArgumentOutOfRangeException"/> for an eye that <see cref="XrSystem.Views"/> does not have.
+    /// </summary>
+    public XrResult GetVisibilityMask(int viewIndex, VisibilityMaskType type, VisibilityMask mask)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+        mask.Clear(viewIndex, type);
+        var result = GetVisibilityMask(viewIndex, type, [], [], out var vertexCount, out var indexCount);
+        if (result < 0 || (vertexCount == 0 && indexCount == 0))
+            return result;
+        for (var attempt = 0; ; attempt++)
+        {
+            mask.Reserve(vertexCount, indexCount);
+            result = GetVisibilityMask(viewIndex, type, mask.VertexRoom, mask.IndexRoom, out vertexCount, out indexCount);
+            // A mask that grew between the count and the fill is answered with the new counts, and filled once more.
+            if (result != XrResult.ErrorSizeInsufficient || attempt > 0)
+                break;
+        }
+        if (result >= 0)
+            mask.Fill(vertexCount, indexCount);
+        return result;
+    }
+
+    /// <summary>
+    /// Reads one eye's visibility mask into the program's own arrays, through the runtime's two-call idiom: empty spans ask only for the
+    /// counts, and spans too short for the mask are answered with <see cref="XrResult.ErrorSizeInsufficient"/>. Both answers, and success,
+    /// give the counts of the mask's vertices and indices; on success the start of each span holds them. The rest is as for
+    /// <see cref="GetVisibilityMask(int, VisibilityMaskType, VisibilityMask)"/>.
+    /// </summary>
+    public XrResult GetVisibilityMask(int viewIndex, VisibilityMaskType type, Span<Vector2> vertices, Span<uint> indices, out int vertexCount, out int indexCount)
+    {
+        var functions = Functions;
+        if (!HasVisibilityMask)
+            throw new InvalidOperationException($"The instance was made without {XrExtensions.VisibilityMask}, which this needs: ask for it in InstanceOptions.Extensions.");
+        ArgumentOutOfRangeException.ThrowIfNegative(viewIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(viewIndex, System.Views.Length);
+        var native = new VisibilityMaskKHR { Type = StructureType.VisibilityMaskKHR, VertexCapacityInput = (uint)vertices.Length, IndexCapacityInput = (uint)indices.Length };
+        XrResult result;
+        fixed (Vector2* vertexStart = vertices)
+        fixed (uint* indexStart = indices)
+        {
+            native.Vertices = vertexStart;
+            native.Indices = indexStart;
+            result = Track(functions.GetVisibilityMaskKHR(Handle, ViewConfigurationType.PrimaryStereo, (uint)viewIndex, type, &native));
+        }
+        // The counts come with a success and with a capacity too small; any other answer leaves them unknown.
+        var counted = result >= 0 || result == XrResult.ErrorSizeInsufficient;
+        vertexCount = counted ? (int)native.VertexCountOutput : 0;
+        indexCount = counted ? (int)native.IndexCountOutput : 0;
         return result;
     }
 

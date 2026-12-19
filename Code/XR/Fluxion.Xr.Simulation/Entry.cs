@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -54,6 +55,7 @@ internal static unsafe partial class Entry
         new("xrEnumerateDisplayRefreshRatesFB", (nint)(delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)&EnumerateDisplayRefreshRates, XrExtensions.RefreshRate),
         new("xrGetDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float*, XrResult>)&GetDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrRequestDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float, XrResult>)&RequestDisplayRefreshRate, XrExtensions.RefreshRate),
+        new("xrGetVisibilityMaskKHR", (nint)(delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult>)&GetVisibilityMask, XrExtensions.VisibilityMask),
         new("xrCreateActionSet", (nint)(delegate* unmanaged<ulong, ActionSetCreateInfo*, ulong*, XrResult>)&CreateActionSet),
         new("xrDestroyActionSet", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroyActionSet),
         new("xrCreateAction", (nint)(delegate* unmanaged<ulong, ActionCreateInfo*, ulong*, XrResult>)&CreateAction),
@@ -745,6 +747,37 @@ internal static unsafe partial class Entry
             simulatedSession.Instance.Post(SimulatedEvent.RefreshRateChanged(simulatedSession.RefreshRate, rate));
             simulatedSession.RefreshRate = rate;
         }
+        return XrResult.Success;
+    }
+
+    // Both arrays of the mask follow the two-call idiom together: the counts are always written, two capacities of zero ask for nothing
+    // else, and a capacity below its count is refused.
+    [UnmanagedCallersOnly]
+    private static XrResult GetVisibilityMask(ulong session, ViewConfigurationType viewConfiguration, uint viewIndex, VisibilityMaskType type, VisibilityMaskKHR* mask)
+    {
+        var simulatedSession = FindSession(session);
+        if (simulatedSession == null)
+            return XrResult.ErrorHandleInvalid;
+        if (mask == null || mask->Type != StructureType.VisibilityMaskKHR)
+            return XrResult.ErrorValidationFailure;
+        if (simulatedSession.Lost)
+            return simulatedSession.LossResult;
+        if (viewConfiguration != ViewConfigurationType.PrimaryStereo)
+            return XrResult.ErrorViewConfigurationTypeUnsupported;
+        if (viewIndex >= SimulatedRuntime.EyeCount
+            || type is not (VisibilityMaskType.HiddenTriangleMesh or VisibilityMaskType.VisibleTriangleMesh or VisibilityMaskType.LineLoop)
+            || (mask->VertexCapacityInput != 0 && mask->Vertices == null) || (mask->IndexCapacityInput != 0 && mask->Indices == null))
+            return XrResult.ErrorValidationFailure;
+
+        var mesh = SimulatedRuntime.Current!.VisibilityMask((int)viewIndex).Mesh(type);
+        mask->VertexCountOutput = (uint)mesh.Vertices.Length;
+        mask->IndexCountOutput = (uint)mesh.Indices.Length;
+        if (mask->VertexCapacityInput == 0 && mask->IndexCapacityInput == 0)
+            return XrResult.Success;
+        if (mask->VertexCapacityInput < mesh.Vertices.Length || mask->IndexCapacityInput < mesh.Indices.Length)
+            return XrResult.ErrorSizeInsufficient;
+        mesh.Vertices.CopyTo(new Span<Vector2>(mask->Vertices, mesh.Vertices.Length));
+        mesh.Indices.CopyTo(new Span<uint>(mask->Indices, mesh.Indices.Length));
         return XrResult.Success;
     }
 

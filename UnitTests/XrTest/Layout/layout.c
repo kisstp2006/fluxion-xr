@@ -223,6 +223,15 @@ int main(void)
     OFFSET(XrCompositionLayerDepthInfoKHR, maxDepth);
     OFFSET(XrCompositionLayerDepthInfoKHR, nearZ);
     OFFSET(XrCompositionLayerDepthInfoKHR, farZ);
+    SIZE(XrVisibilityMaskKHR);
+    OFFSET(XrVisibilityMaskKHR, type);
+    OFFSET(XrVisibilityMaskKHR, next);
+    OFFSET(XrVisibilityMaskKHR, vertexCapacityInput);
+    OFFSET(XrVisibilityMaskKHR, vertexCountOutput);
+    OFFSET(XrVisibilityMaskKHR, vertices);
+    OFFSET(XrVisibilityMaskKHR, indexCapacityInput);
+    OFFSET(XrVisibilityMaskKHR, indexCountOutput);
+    OFFSET(XrVisibilityMaskKHR, indices);
     SIZE(XrActionSetCreateInfo);
     OFFSET(XrActionSetCreateInfo, type);
     OFFSET(XrActionSetCreateInfo, next);
@@ -340,6 +349,12 @@ int main(void)
     OFFSET(XrEventDataInteractionProfileChanged, type);
     OFFSET(XrEventDataInteractionProfileChanged, next);
     OFFSET(XrEventDataInteractionProfileChanged, session);
+    SIZE(XrEventDataVisibilityMaskChangedKHR);
+    OFFSET(XrEventDataVisibilityMaskChangedKHR, type);
+    OFFSET(XrEventDataVisibilityMaskChangedKHR, next);
+    OFFSET(XrEventDataVisibilityMaskChangedKHR, session);
+    OFFSET(XrEventDataVisibilityMaskChangedKHR, viewConfigurationType);
+    OFFSET(XrEventDataVisibilityMaskChangedKHR, viewIndex);
     SIZE(XrEventDataDisplayRefreshRateChangedFB);
     OFFSET(XrEventDataDisplayRefreshRateChangedFB, type);
     OFFSET(XrEventDataDisplayRefreshRateChangedFB, next);
@@ -535,6 +550,9 @@ int main(void)
     VALUE(XR_EYE_VISIBILITY_BOTH);
     VALUE(XR_EYE_VISIBILITY_LEFT);
     VALUE(XR_EYE_VISIBILITY_RIGHT);
+    VALUE(XR_VISIBILITY_MASK_TYPE_HIDDEN_TRIANGLE_MESH_KHR);
+    VALUE(XR_VISIBILITY_MASK_TYPE_VISIBLE_TRIANGLE_MESH_KHR);
+    VALUE(XR_VISIBILITY_MASK_TYPE_LINE_LOOP_KHR);
     VALUE(XR_SWAPCHAIN_CREATE_PROTECTED_CONTENT_BIT);
     VALUE(XR_SWAPCHAIN_CREATE_STATIC_IMAGE_BIT);
     VALUE(XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT);
@@ -615,6 +633,8 @@ int main(void)
     VALUE(XR_TYPE_GRAPHICS_BINDING_D3D12_KHR);
     VALUE(XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR);
     VALUE(XR_TYPE_GRAPHICS_REQUIREMENTS_D3D12_KHR);
+    VALUE(XR_TYPE_VISIBILITY_MASK_KHR);
+    VALUE(XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR);
     VALUE(XR_TYPE_EVENT_DATA_DISPLAY_REFRESH_RATE_CHANGED_FB);
     VALUE(XR_OBJECT_TYPE_UNKNOWN);
     VALUE(XR_OBJECT_TYPE_INSTANCE);

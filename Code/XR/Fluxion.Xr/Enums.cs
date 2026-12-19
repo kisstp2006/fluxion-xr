@@ -70,3 +70,16 @@ public enum EyeVisibility
     Left = 1,
     Right = 2,
 }
+
+/// <summary>Which form of an eye's visibility mask to read: the parts of the image the lens hides and shows, and the edge between them.</summary>
+public enum VisibilityMaskType
+{
+    /// <summary>Triangles over the pixels the lens hides, which never need to be shaded.</summary>
+    HiddenTriangleMesh = 1,
+
+    /// <summary>Triangles over the pixels the eye sees.</summary>
+    VisibleTriangleMesh = 2,
+
+    /// <summary>The edge between the two as a loop of points around the visible part, in the order of the indices; the last joins the first.</summary>
+    LineLoop = 3,
+}

@@ -738,12 +738,12 @@ internal static unsafe class FrameTest
     // swapchain for each eye and one for a quad.
     internal sealed class Rig : IDisposable
     {
-        public Rig(bool depth = false, bool quad = false, bool touchPlus = false)
+        public Rig(bool depth = false, bool quad = false, bool touchPlus = false, bool visibilityMask = false)
         {
             Simulated = new SimulatedRuntime(Headset);
             try
             {
-                Instance = MakeInstance(Simulated, depth, touchPlus);
+                Instance = MakeInstance(Simulated, depth, touchPlus, visibilityMask);
                 Session = MakeSession(Instance);
                 while (Session.State != SessionState.Ready)
                     Test.Bool(Instance.PollEvent(out _));
@@ -776,13 +776,15 @@ internal static unsafe class FrameTest
         public XrSwapchain[] Depths { get; } = [];
         public XrSwapchain? Quad { get; }
 
-        public static XrInstance MakeInstance(SimulatedRuntime simulated, bool depth, bool touchPlus = false)
+        public static XrInstance MakeInstance(SimulatedRuntime simulated, bool depth, bool touchPlus = false, bool visibilityMask = false)
         {
             var extensions = new List<string> { XrExtensions.D3D12 };
             if (depth)
                 extensions.Add(XrExtensions.Depth);
             if (touchPlus)
                 extensions.Add(XrExtensions.TouchPlus);
+            if (visibilityMask)
+                extensions.Add(XrExtensions.VisibilityMask);
             return XrInstance.Create(simulated.Runtime, new InstanceOptions { Extensions = extensions });
         }
 

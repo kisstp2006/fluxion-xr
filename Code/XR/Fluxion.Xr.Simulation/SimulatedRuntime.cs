@@ -17,6 +17,9 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// <summary>The system id the simulated headset has in every instance.</summary>
     internal const ulong SystemId = 1;
 
+    /// <summary>How many eyes the headset has, which is how many views its primary stereo configuration has.</summary>
+    internal const int EyeCount = 2;
+
     /// <summary>How many images each swapchain has.</summary>
     public const int ImagesPerSwapchain = 3;
 
@@ -43,6 +46,7 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     private readonly Posef[] grips = new Posef[2];
     private readonly Posef[] aims = new Posef[2];
     private readonly (long Duration, float Frequency, float Amplitude)?[] haptics = new (long, float, float)?[2];
+    private readonly SimulatedVisibilityMask[] visibilityMasks;
 
     /// <summary>Makes the simulated runtime. Throws <see cref="InvalidOperationException"/> while another one lives.</summary>
     public SimulatedRuntime(SimulatedHeadset headset) : this(headset, new PlaceholderImages())
@@ -61,7 +65,9 @@ public sealed unsafe class SimulatedRuntime : IDisposable
             var side = hand == 0 ? -HandSideOffset : HandSideOffset;
             grips[hand] = aims[hand] = new Posef { Orientation = Quaternion.Identity, Position = new Vector3(side, HandHeight, HandForwardOffset) };
         }
-        Extensions = [XrExtensions.D3D11, XrExtensions.D3D12, XrExtensions.Vulkan2, XrExtensions.Depth, XrExtensions.RefreshRate, XrExtensions.TouchPlus];
+        visibilityMasks = [headset.LeftMask ?? SimulatedVisibilityMask.Ellipse(headset.LeftFov), headset.RightMask ?? SimulatedVisibilityMask.Ellipse(headset.RightFov)];
+        Extensions = [XrExtensions.D3D11, XrExtensions.D3D12, XrExtensions.Vulkan2, XrExtensions.Depth, XrExtensions.RefreshRate, XrExtensions.TouchPlus,
+                      XrExtensions.VisibilityMask];
         if (Interlocked.CompareExchange(ref current, this, null) != null)
             throw new InvalidOperationException("A simulated runtime already exists: dispose it before making another.");
         Runtime = XrRuntime.FromGetInstanceProcAddr((nint)(delegate* unmanaged<ulong, byte*, nint*, XrResult>)&Entry.GetInstanceProcAddr,
@@ -120,6 +126,24 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     /// when none was asked for or it was stopped since.
     /// </summary>
     public (long Duration, float Frequency, float Amplitude)? LastHaptic(bool left) => haptics[HandIndex(left)];
+
+    /// <summary>The visibility mask the runtime gives for an eye now, 0 the left and 1 the right: the headset's until it is changed.</summary>
+    public SimulatedVisibilityMask VisibilityMask(int viewIndex) => visibilityMasks[viewIndex];
+
+    /// <summary>
+    /// Changes an eye's visibility mask, 0 the left and 1 the right, as a runtime does when the lenses are moved: from now on the runtime
+    /// gives the new one, and tells each session whose instance enabled <see cref="XrExtensions.VisibilityMask"/> with an event.
+    /// </summary>
+    public void SetVisibilityMask(int viewIndex, SimulatedVisibilityMask mask)
+    {
+        ArgumentNullException.ThrowIfNull(mask);
+        ArgumentOutOfRangeException.ThrowIfNegative(viewIndex);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(viewIndex, EyeCount);
+        visibilityMasks[viewIndex] = mask;
+        foreach (var session in Handles.All<SimulatedSession>())
+            if (!session.Lost && session.Instance.Extensions.Contains(XrExtensions.VisibilityMask))
+                session.Instance.Post(SimulatedEvent.VisibilityMaskChanged(session.Handle, (uint)viewIndex));
+    }
 
     /// <summary>Whether a headset is connected. While it is not, <c>xrGetSystem</c> answers <see cref="XrResult.ErrorFormFactorUnavailable"/>.</summary>
     public bool HeadsetConnected { get; set; } = true;

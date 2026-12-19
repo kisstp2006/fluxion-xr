@@ -364,6 +364,23 @@ public unsafe struct CompositionLayerDepthInfoKHR
     public float FarZ;
 }
 
+/// <summary>
+/// One eye's visibility mask, which <c>xrGetVisibilityMaskKHR</c> fills with the two-call idiom for both arrays at once
+/// (XR_KHR_visibility_mask).
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct VisibilityMaskKHR
+{
+    public StructureType Type;
+    public void* Next;
+    public uint VertexCapacityInput;
+    public uint VertexCountOutput;
+    public System.Numerics.Vector2* Vertices;
+    public uint IndexCapacityInput;
+    public uint IndexCountOutput;
+    public uint* Indices;
+}
+
 /// <summary>What <c>xrCreateActionSet</c> needs: the name, the text shown to the user, and the priority among action sets.</summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct ActionSetCreateInfo

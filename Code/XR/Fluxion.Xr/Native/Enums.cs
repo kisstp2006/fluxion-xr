@@ -73,6 +73,10 @@ public enum StructureType
     SwapchainImageD3D12KHR = 1000028001,
     GraphicsRequirementsD3D12KHR = 1000028002,
 
+    // XR_KHR_visibility_mask
+    VisibilityMaskKHR = 1000031000,
+    EventDataVisibilityMaskChangedKHR = 1000031001,
+
     // XR_FB_display_refresh_rate
     EventDataDisplayRefreshRateChangedFB = 1000101000,
 }

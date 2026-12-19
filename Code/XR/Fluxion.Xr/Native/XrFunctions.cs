@@ -92,6 +92,9 @@ public sealed unsafe class XrFunctions
     public delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult> GetVulkanGraphicsDevice2KHR;
     public delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult> CreateVulkanDeviceKHR;
 
+    // XR_KHR_visibility_mask
+    public delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult> GetVisibilityMaskKHR;
+
     // XR_FB_display_refresh_rate
     public delegate* unmanaged<ulong, uint, uint*, float*, XrResult> EnumerateDisplayRefreshRatesFB;
     public delegate* unmanaged<ulong, float*, XrResult> GetDisplayRefreshRateFB;
@@ -161,6 +164,8 @@ public sealed unsafe class XrFunctions
             functions.GetVulkanGraphicsDevice2KHR = (delegate* unmanaged<ulong, VulkanGraphicsDeviceGetInfoKHR*, nint*, XrResult>)lookup.Required("xrGetVulkanGraphicsDevice2KHR"u8);
             functions.CreateVulkanDeviceKHR = (delegate* unmanaged<ulong, VulkanDeviceCreateInfoKHR*, nint*, int*, XrResult>)lookup.Required("xrCreateVulkanDeviceKHR"u8);
         }
+        if (enabledExtensions.Contains(XrExtensions.VisibilityMask))
+            functions.GetVisibilityMaskKHR = (delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult>)lookup.Required("xrGetVisibilityMaskKHR"u8);
         if (enabledExtensions.Contains(XrExtensions.RefreshRate))
         {
             functions.EnumerateDisplayRefreshRatesFB = (delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)lookup.Required("xrEnumerateDisplayRefreshRatesFB"u8);

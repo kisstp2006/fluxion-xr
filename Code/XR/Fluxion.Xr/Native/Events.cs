@@ -73,6 +73,17 @@ public unsafe struct EventDataInteractionProfileChanged
     public ulong Session;
 }
 
+/// <summary>An eye's visibility mask changed, and the application reads it again (XR_KHR_visibility_mask).</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct EventDataVisibilityMaskChangedKHR
+{
+    public StructureType Type;
+    public void* Next;
+    public ulong Session;
+    public ViewConfigurationType ViewConfigurationType;
+    public uint ViewIndex;
+}
+
 /// <summary>The display's refresh rate changed (XR_FB_display_refresh_rate).</summary>
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct EventDataDisplayRefreshRateChangedFB

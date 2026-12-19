@@ -9,5 +9,6 @@ public static class XrExtensions
     public const string Vulkan2 = "XR_KHR_vulkan_enable2";
     public const string Depth = "XR_KHR_composition_layer_depth";
     public const string RefreshRate = "XR_FB_display_refresh_rate";
+    public const string VisibilityMask = "XR_KHR_visibility_mask";
     public const string TouchPlus = "XR_META_touch_controller_plus";
 }

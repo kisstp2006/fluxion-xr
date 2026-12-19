@@ -87,6 +87,12 @@ internal static class Program
         ("Action", "NamesAreChecked", ActionTest.NamesAreChecked),
         ("Action", "DisposingTakesTheActionsFirst", ActionTest.DisposingTakesTheActionsFirst),
         ("Action", "ASteadyFrameWithActionsAllocatesNothing", ActionTest.ASteadyFrameWithActionsAllocatesNothing),
+        ("Mask", "TheSimulatedRuntimeOffersAMask", MaskTest.TheSimulatedRuntimeOffersAMask),
+        ("Mask", "TheMaskIsReadInTwoCalls", MaskTest.TheMaskIsReadInTwoCalls),
+        ("Mask", "AChangedMaskIsAnEvent", MaskTest.AChangedMaskIsAnEvent),
+        ("Mask", "WithoutTheExtensionThereIsNoMask", MaskTest.WithoutTheExtensionThereIsNoMask),
+        ("Mask", "ALostSessionAnswersForItsMask", MaskTest.ALostSessionAnswersForItsMask),
+        ("Mask", "ASteadyFrameReadingAChangedMaskAllocatesNothing", MaskTest.ASteadyFrameReadingAChangedMaskAllocatesNothing),
         ("RealRuntime", "TheInstalledRuntimeMakesAnInstance", RealRuntimeTest.TheInstalledRuntimeMakesAnInstance),
         ("Layout", "EveryItemMatches", LayoutTest.EveryItemMatches),
     ];

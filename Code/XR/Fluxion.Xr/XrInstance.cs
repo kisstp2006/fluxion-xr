@@ -327,6 +327,16 @@ public sealed unsafe class XrInstance : IDisposable
             case StructureType.EventDataDisplayRefreshRateChangedFB:
                 var rate = (EventDataDisplayRefreshRateChangedFB*)buffer;
                 return new XrEvent { Kind = XrEventKind.RefreshRateChanged, FromRate = rate->FromDisplayRefreshRate, ToRate = rate->ToDisplayRefreshRate, RawType = (int)type };
+            case StructureType.EventDataVisibilityMaskChangedKHR:
+                var maskChanged = (EventDataVisibilityMaskChangedKHR*)buffer;
+                return new XrEvent
+                {
+                    Kind = XrEventKind.VisibilityMaskChanged,
+                    Session = FindSession(maskChanged->Session),
+                    ViewConfiguration = maskChanged->ViewConfigurationType,
+                    ViewIndex = (int)maskChanged->ViewIndex,
+                    RawType = (int)type,
+                };
             default:
                 return new XrEvent { Kind = XrEventKind.Other, RawType = (int)type };
         }
