@@ -47,6 +47,22 @@ public sealed unsafe class XrSpace : IDisposable
         return result;
     }
 
+    /// <summary>Where this space is in <paramref name="baseSpace"/> at <paramref name="time"/>, and how fast it moves and turns there.</summary>
+    public XrResult Locate(XrSpace baseSpace, long time, out SpaceLocation location, out SpaceVelocity velocity)
+    {
+        ArgumentNullException.ThrowIfNull(baseSpace);
+        var functions = Session.Functions;
+        var baseHandle = baseSpace.LiveHandle;
+        var nativeVelocity = new Native.SpaceVelocity { Type = StructureType.SpaceVelocity };
+        var native = new Native.SpaceLocation { Type = StructureType.SpaceLocation, Next = &nativeVelocity };
+        var result = Session.Track(functions.LocateSpace(LiveHandle, baseHandle, time, &native));
+        location = result >= 0 ? new SpaceLocation { Flags = native.LocationFlags, Pose = native.Pose } : default;
+        velocity = result >= 0
+            ? new SpaceVelocity { Flags = nativeVelocity.VelocityFlags, Linear = nativeVelocity.LinearVelocity, Angular = nativeVelocity.AngularVelocity }
+            : default;
+        return result;
+    }
+
     /// <summary>Destroys the space. Whatever the runtime answers, it is gone afterwards; disposing again does nothing.</summary>
     public void Dispose()
     {

@@ -56,6 +56,9 @@ internal static unsafe partial class Entry
         new("xrGetDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float*, XrResult>)&GetDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrRequestDisplayRefreshRateFB", (nint)(delegate* unmanaged<ulong, float, XrResult>)&RequestDisplayRefreshRate, XrExtensions.RefreshRate),
         new("xrGetVisibilityMaskKHR", (nint)(delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult>)&GetVisibilityMask, XrExtensions.VisibilityMask),
+        new("xrCreateHandTrackerEXT", (nint)(delegate* unmanaged<ulong, HandTrackerCreateInfoEXT*, ulong*, XrResult>)&CreateHandTracker, XrExtensions.HandTracking),
+        new("xrDestroyHandTrackerEXT", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroyHandTracker, XrExtensions.HandTracking),
+        new("xrLocateHandJointsEXT", (nint)(delegate* unmanaged<ulong, HandJointsLocateInfoEXT*, HandJointLocationsEXT*, XrResult>)&LocateHandJoints, XrExtensions.HandTracking),
         new("xrCreateActionSet", (nint)(delegate* unmanaged<ulong, ActionSetCreateInfo*, ulong*, XrResult>)&CreateActionSet),
         new("xrDestroyActionSet", (nint)(delegate* unmanaged<ulong, XrResult>)&DestroyActionSet),
         new("xrCreateAction", (nint)(delegate* unmanaged<ulong, ActionCreateInfo*, ulong*, XrResult>)&CreateAction),
@@ -623,13 +626,16 @@ internal static unsafe partial class Entry
             return XrResult.ErrorHandleInvalid;
         if (runtime.FailSessionDestruction)
             return XrResult.ErrorRuntimeFailure;
-        // The swapchains and spaces of a session go with it.
+        // The swapchains, spaces and hand trackers of a session go with it.
         foreach (var swapchain in simulatedSession.Swapchains)
             ReleaseSwapchain(runtime, swapchain);
         simulatedSession.Swapchains.Clear();
         foreach (var space in simulatedSession.Spaces)
             runtime.Handles.Remove(space);
         simulatedSession.Spaces.Clear();
+        foreach (var tracker in runtime.Handles.All<SimulatedHandTracker>())
+            if (tracker.Session == simulatedSession)
+                runtime.Handles.Remove(tracker);
         runtime.Handles.Remove(simulatedSession);
         return XrResult.Success;
     }

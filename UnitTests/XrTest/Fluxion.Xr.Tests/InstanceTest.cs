@@ -195,6 +195,8 @@ internal static unsafe class InstanceTest
     // that instance. Skipped where there is no loader, or no Vulkan device to list.
     public static void VulkanGoesThroughTheInstalledLoader()
     {
+        // AMD's layer for laptops with two graphics cards hands out wrong devices in old drivers. This is its own switch to stay out.
+        Environment.SetEnvironmentVariable("DISABLE_LAYER_AMD_SWITCHABLE_GRAPHICS_1", "1");
         if (!NativeLibrary.TryLoad("vulkan-1.dll", out var library))
             Test.Skip("no Vulkan loader on this machine");
         var loaderFunction = (delegate* unmanaged<nint, byte*, nint>)NativeLibrary.GetExport(library, "vkGetInstanceProcAddr");

@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+using System.Numerics;
+
 namespace Fluxion.Xr;
 
 /// <summary>When the next frame will be shown, how long a frame lasts, and whether the program should render it.</summary>
@@ -29,6 +31,15 @@ public struct SpaceLocation
 {
     public SpaceLocationFlags Flags;
     public Posef Pose;
+}
+
+/// <summary>How fast a space moves in another one, in metres a second, and turns, in radians a second about each axis of that other
+/// space; and which of the two can be trusted.</summary>
+public struct SpaceVelocity
+{
+    public SpaceVelocityFlags Flags;
+    public Vector3 Linear;
+    public Vector3 Angular;
 }
 
 /// <summary>A part of a swapchain's image: the swapchain, the rectangle and the array layer. A null swapchain means no image.</summary>

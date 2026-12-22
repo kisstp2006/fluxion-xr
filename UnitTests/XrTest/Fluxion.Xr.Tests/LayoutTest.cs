@@ -480,6 +480,62 @@ internal static unsafe class LayoutTest
             Field("XrSpaceLocation.pose", &item, &item.Pose);
         }
         {
+            Native.SpaceVelocity item = default;
+            Struct("XrSpaceVelocity", sizeof(Native.SpaceVelocity));
+            Field("XrSpaceVelocity.type", &item, &item.Type);
+            Field("XrSpaceVelocity.next", &item, &item.Next);
+            Field("XrSpaceVelocity.velocityFlags", &item, &item.VelocityFlags);
+            Field("XrSpaceVelocity.linearVelocity", &item, &item.LinearVelocity);
+            Field("XrSpaceVelocity.angularVelocity", &item, &item.AngularVelocity);
+            Constant("XR_TYPE_SPACE_VELOCITY", (long)Native.StructureType.SpaceVelocity);
+            Constant("XR_SPACE_VELOCITY_LINEAR_VALID_BIT", (long)SpaceVelocityFlags.LinearValid);
+            Constant("XR_SPACE_VELOCITY_ANGULAR_VALID_BIT", (long)SpaceVelocityFlags.AngularValid);
+        }
+        {
+            Native.HandTrackerCreateInfoEXT item = default;
+            Struct("XrHandTrackerCreateInfoEXT", sizeof(Native.HandTrackerCreateInfoEXT));
+            Field("XrHandTrackerCreateInfoEXT.type", &item, &item.Type);
+            Field("XrHandTrackerCreateInfoEXT.next", &item, &item.Next);
+            Field("XrHandTrackerCreateInfoEXT.hand", &item, &item.Hand);
+            Field("XrHandTrackerCreateInfoEXT.handJointSet", &item, &item.HandJointSet);
+            Constant("XR_TYPE_HAND_TRACKER_CREATE_INFO_EXT", (long)Native.StructureType.HandTrackerCreateInfoEXT);
+            Constant("XR_OBJECT_TYPE_HAND_TRACKER_EXT", (long)Native.ObjectType.HandTrackerEXT);
+            Constant("XR_HAND_LEFT_EXT", (long)Native.HandEXT.Left);
+            Constant("XR_HAND_RIGHT_EXT", (long)Native.HandEXT.Right);
+            Constant("XR_HAND_JOINT_SET_DEFAULT_EXT", (long)Native.HandJointSetEXT.Default);
+        }
+        {
+            Native.HandJointsLocateInfoEXT item = default;
+            Struct("XrHandJointsLocateInfoEXT", sizeof(Native.HandJointsLocateInfoEXT));
+            Field("XrHandJointsLocateInfoEXT.type", &item, &item.Type);
+            Field("XrHandJointsLocateInfoEXT.next", &item, &item.Next);
+            Field("XrHandJointsLocateInfoEXT.baseSpace", &item, &item.BaseSpace);
+            Field("XrHandJointsLocateInfoEXT.time", &item, &item.Time);
+            Constant("XR_TYPE_HAND_JOINTS_LOCATE_INFO_EXT", (long)Native.StructureType.HandJointsLocateInfoEXT);
+        }
+        {
+            Native.HandJointLocationsEXT item = default;
+            Struct("XrHandJointLocationsEXT", sizeof(Native.HandJointLocationsEXT));
+            Field("XrHandJointLocationsEXT.type", &item, &item.Type);
+            Field("XrHandJointLocationsEXT.next", &item, &item.Next);
+            Field("XrHandJointLocationsEXT.isActive", &item, &item.IsActive);
+            Field("XrHandJointLocationsEXT.jointCount", &item, &item.JointCount);
+            Field("XrHandJointLocationsEXT.jointLocations", &item, &item.JointLocations);
+            Constant("XR_TYPE_HAND_JOINT_LOCATIONS_EXT", (long)Native.StructureType.HandJointLocationsEXT);
+        }
+        {
+            HandJointPlace item = default;
+            Struct("XrHandJointLocationEXT", sizeof(HandJointPlace));
+            Field("XrHandJointLocationEXT.locationFlags", &item, &item.Flags);
+            Field("XrHandJointLocationEXT.pose", &item, &item.Pose);
+            Field("XrHandJointLocationEXT.radius", &item, &item.Radius);
+            Constant("XR_HAND_JOINT_COUNT_EXT", XrHandTracker.JointCount);
+            Constant("XR_HAND_JOINT_WRIST_EXT", (long)HandJoint.Wrist);
+            Constant("XR_HAND_JOINT_THUMB_TIP_EXT", (long)HandJoint.ThumbTip);
+            Constant("XR_HAND_JOINT_INDEX_TIP_EXT", (long)HandJoint.IndexTip);
+            Constant("XR_HAND_JOINT_LITTLE_METACARPAL_EXT", (long)HandJoint.LittleMetacarpal);
+        }
+        {
             Native.ViewLocateInfo item = default;
             Struct("XrViewLocateInfo", sizeof(Native.ViewLocateInfo));
             Field("XrViewLocateInfo.type", &item, &item.Type);

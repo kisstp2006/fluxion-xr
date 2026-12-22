@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Fluxion.Xr</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>A C# binding to OpenXR for Windows: it finds the active runtime itself, negotiates with it without the Khronos loader, and offers instances, sessions, swapchains, spaces, the frame loop and actions.</Description>
   </PropertyGroup>
   <ItemGroup>

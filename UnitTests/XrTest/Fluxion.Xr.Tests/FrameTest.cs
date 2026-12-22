@@ -785,6 +785,8 @@ internal static unsafe class FrameTest
                 extensions.Add(XrExtensions.TouchPlus);
             if (visibilityMask)
                 extensions.Add(XrExtensions.VisibilityMask);
+            if (simulated.Extensions.Contains(XrExtensions.HandTracking))
+                extensions.Add(XrExtensions.HandTracking);
             return XrInstance.Create(simulated.Runtime, new InstanceOptions { Extensions = extensions });
         }
 

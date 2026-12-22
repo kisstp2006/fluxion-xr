@@ -95,6 +95,11 @@ public sealed unsafe class XrFunctions
     // XR_KHR_visibility_mask
     public delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult> GetVisibilityMaskKHR;
 
+    // XR_EXT_hand_tracking
+    public delegate* unmanaged<ulong, HandTrackerCreateInfoEXT*, ulong*, XrResult> CreateHandTrackerEXT;
+    public delegate* unmanaged<ulong, XrResult> DestroyHandTrackerEXT;
+    public delegate* unmanaged<ulong, HandJointsLocateInfoEXT*, HandJointLocationsEXT*, XrResult> LocateHandJointsEXT;
+
     // XR_FB_display_refresh_rate
     public delegate* unmanaged<ulong, uint, uint*, float*, XrResult> EnumerateDisplayRefreshRatesFB;
     public delegate* unmanaged<ulong, float*, XrResult> GetDisplayRefreshRateFB;
@@ -166,6 +171,12 @@ public sealed unsafe class XrFunctions
         }
         if (enabledExtensions.Contains(XrExtensions.VisibilityMask))
             functions.GetVisibilityMaskKHR = (delegate* unmanaged<ulong, ViewConfigurationType, uint, VisibilityMaskType, VisibilityMaskKHR*, XrResult>)lookup.Required("xrGetVisibilityMaskKHR"u8);
+        if (enabledExtensions.Contains(XrExtensions.HandTracking))
+        {
+            functions.CreateHandTrackerEXT = (delegate* unmanaged<ulong, HandTrackerCreateInfoEXT*, ulong*, XrResult>)lookup.Required("xrCreateHandTrackerEXT"u8);
+            functions.DestroyHandTrackerEXT = (delegate* unmanaged<ulong, XrResult>)lookup.Required("xrDestroyHandTrackerEXT"u8);
+            functions.LocateHandJointsEXT = (delegate* unmanaged<ulong, HandJointsLocateInfoEXT*, HandJointLocationsEXT*, XrResult>)lookup.Required("xrLocateHandJointsEXT"u8);
+        }
         if (enabledExtensions.Contains(XrExtensions.RefreshRate))
         {
             functions.EnumerateDisplayRefreshRatesFB = (delegate* unmanaged<ulong, uint, uint*, float*, XrResult>)lookup.Required("xrEnumerateDisplayRefreshRatesFB"u8);

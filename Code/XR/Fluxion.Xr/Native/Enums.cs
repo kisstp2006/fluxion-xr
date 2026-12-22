@@ -36,6 +36,7 @@ public enum StructureType
     EventDataReferenceSpaceChangePending = 40,
     ViewConfigurationView = 41,
     SpaceLocation = 42,
+    SpaceVelocity = 43,
     FrameState = 44,
     ViewConfigurationProperties = 45,
     FrameBeginInfo = 46,
@@ -77,6 +78,11 @@ public enum StructureType
     VisibilityMaskKHR = 1000031000,
     EventDataVisibilityMaskChangedKHR = 1000031001,
 
+    // XR_EXT_hand_tracking
+    HandTrackerCreateInfoEXT = 1000051001,
+    HandJointsLocateInfoEXT = 1000051002,
+    HandJointLocationsEXT = 1000051003,
+
     // XR_FB_display_refresh_rate
     EventDataDisplayRefreshRateChangedFB = 1000101000,
 }
@@ -91,4 +97,18 @@ public enum ObjectType
     Space = 4,
     ActionSet = 5,
     Action = 6,
+    HandTrackerEXT = 1000051000,
+}
+
+/// <summary>Which hand a tracker follows.</summary>
+public enum HandEXT
+{
+    Left = 1,
+    Right = 2,
+}
+
+/// <summary>Which joints a tracker finds; the extension has one set.</summary>
+public enum HandJointSetEXT
+{
+    Default = 0,
 }

@@ -89,6 +89,13 @@ public sealed unsafe class XrInstance : IDisposable
         }
     }
 
+    /// <summary>The extensions the runtime offers, asked without making an instance, so with no headset connected too.</summary>
+    public static IReadOnlySet<string> OfferedBy(XrRuntime runtime)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        return OfferedExtensions(XrGlobalFunctions.Load(runtime.GetInstanceProcAddr));
+    }
+
     /// <summary>Whether the extension is enabled.</summary>
     public bool Has(string extension) => Array.IndexOf(extensions, extension) >= 0;
 

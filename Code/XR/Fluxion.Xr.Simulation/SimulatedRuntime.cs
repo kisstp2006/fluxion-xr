@@ -45,6 +45,8 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     private readonly Dictionary<string, SimulatedInput> inputs = [];
     private readonly Posef[] grips = new Posef[2];
     private readonly Posef[] aims = new Posef[2];
+    private readonly (Vector3 Linear, Vector3 Angular)[] velocities = new (Vector3, Vector3)[2];
+    private readonly HandJointPlace[]?[] joints = new HandJointPlace[]?[2];
     private readonly (long Duration, float Frequency, float Amplitude)?[] haptics = new (long, float, float)?[2];
     private readonly SimulatedVisibilityMask[] visibilityMasks;
 
@@ -67,7 +69,7 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         }
         visibilityMasks = [headset.LeftMask ?? SimulatedVisibilityMask.Ellipse(headset.LeftFov), headset.RightMask ?? SimulatedVisibilityMask.Ellipse(headset.RightFov)];
         Extensions = [XrExtensions.D3D11, XrExtensions.D3D12, XrExtensions.Vulkan2, XrExtensions.Depth, XrExtensions.RefreshRate, XrExtensions.TouchPlus,
-                      XrExtensions.VisibilityMask];
+                      XrExtensions.VisibilityMask, XrExtensions.HandTracking];
         if (Interlocked.CompareExchange(ref current, this, null) != null)
             throw new InvalidOperationException("A simulated runtime already exists: dispose it before making another.");
         Runtime = XrRuntime.FromGetInstanceProcAddr((nint)(delegate* unmanaged<ulong, byte*, nint*, XrResult>)&Entry.GetInstanceProcAddr,
@@ -111,6 +113,26 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         grips[HandIndex(left)] = grip;
         aims[HandIndex(left)] = aim;
     }
+
+    /// <summary>
+    /// How fast a hand moves in the room, in metres a second, and turns, in radians a second about each of the room's axes: what the hand's
+    /// action spaces answer until it is set again. It does not move the hand, which <see cref="SetHand"/> does.
+    /// </summary>
+    public void SetHandVelocity(bool left, Vector3 linear, Vector3 angular) => velocities[HandIndex(left)] = (linear, angular);
+
+    /// <summary>
+    /// Shows the headset a bare hand, whose joints are where the test says in the room, indexed by <see cref="HandJoint"/>; null for a hand
+    /// out of its sight, which every hand is to begin with.
+    /// </summary>
+    public void SetHandJoints(bool left, HandJointPlace[]? places)
+    {
+        if (places != null)
+            ArgumentOutOfRangeException.ThrowIfNotEqual(places.Length, XrHandTracker.JointCount, nameof(places));
+        joints[HandIndex(left)] = places;
+    }
+
+    /// <summary>Whether the user lets programs track bare hands. While not, making a tracker answers <see cref="XrResult.ErrorFeatureUnsupported"/>.</summary>
+    public bool HandTrackingAllowed { get; set; } = true;
 
     /// <summary>Sets what a button or other boolean input of the controllers reads, such as <c>/user/hand/left/input/x/click</c>.</summary>
     public void SetInput(string path, bool value) => InputAt(path).Set(value);
@@ -156,6 +178,10 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     internal Posef Grip(int hand) => grips[hand];
 
     internal Posef Aim(int hand) => aims[hand];
+
+    internal (Vector3 Linear, Vector3 Angular) Velocity(int hand) => velocities[hand];
+
+    internal HandJointPlace[]? Joints(int hand) => joints[hand];
 
     internal void SetHaptic(int hand, (long Duration, float Frequency, float Amplitude)? haptic) => haptics[hand] = haptic;
 

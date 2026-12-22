@@ -295,10 +295,24 @@ internal static unsafe partial class Entry
             // A space that follows nothing is not located, which is an answer and not a failure.
             location->LocationFlags = SpaceLocationFlags.None;
             location->Pose = Posef.Identity;
+            for (var chained = (ChainHeader*)location->Next; chained != null; chained = chained->Next)
+                if (chained->Type == StructureType.SpaceVelocity)
+                    ((Native.SpaceVelocity*)chained)->VelocityFlags = SpaceVelocityFlags.None;
             return XrResult.Success;
         }
         location->LocationFlags = FullyTracked;
         location->Pose = Poses.Compose(Poses.Invert(basePose), spacePose);
+        for (var chained = (ChainHeader*)location->Next; chained != null; chained = chained->Next)
+        {
+            if (chained->Type != StructureType.SpaceVelocity)
+                continue;
+            var velocity = (Native.SpaceVelocity*)chained;
+            var (linear, angular) = simulatedSpace.WorldVelocity;
+            var toBase = Quaternion.Conjugate(basePose.Orientation);
+            velocity->VelocityFlags = SpaceVelocityFlags.LinearValid | SpaceVelocityFlags.AngularValid;
+            velocity->LinearVelocity = Vector3.Transform(linear, toBase);
+            velocity->AngularVelocity = Vector3.Transform(angular, toBase);
+        }
         return XrResult.Success;
     }
 

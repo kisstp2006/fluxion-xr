@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace Fluxion.Xr.Native;
@@ -224,6 +225,48 @@ public unsafe struct SpaceLocation
     public void* Next;
     public SpaceLocationFlags LocationFlags;
     public Posef Pose;
+}
+
+/// <summary>How fast a space moves and turns: chained to a <see cref="SpaceLocation"/> to be asked for with it.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct SpaceVelocity
+{
+    public StructureType Type;
+    public void* Next;
+    public SpaceVelocityFlags VelocityFlags;
+    public Vector3 LinearVelocity;
+    public Vector3 AngularVelocity;
+}
+
+/// <summary>What <c>xrCreateHandTrackerEXT</c> needs: the hand and the joints.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct HandTrackerCreateInfoEXT
+{
+    public StructureType Type;
+    public void* Next;
+    public HandEXT Hand;
+    public HandJointSetEXT HandJointSet;
+}
+
+/// <summary>What <c>xrLocateHandJointsEXT</c> needs: the space the joints are located in, and the time.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct HandJointsLocateInfoEXT
+{
+    public StructureType Type;
+    public void* Next;
+    public ulong BaseSpace;
+    public long Time;
+}
+
+/// <summary>Where a hand's joints are: whether the hand is tracked at all, and the array the runtime fills.</summary>
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct HandJointLocationsEXT
+{
+    public StructureType Type;
+    public void* Next;
+    public uint IsActive;
+    public uint JointCount;
+    public HandJointPlace* JointLocations;
 }
 
 /// <summary>What <c>xrLocateViews</c> needs: the view configuration, the time, and the space the views are located in.</summary>

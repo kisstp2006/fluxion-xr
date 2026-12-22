@@ -7,7 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsAotCompatible>true</IsAotCompatible>
     <PackageId>Fluxion.Xr.Simulation</PackageId>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Description>An OpenXR runtime written in C#, for testing programs that use Fluxion.Xr without a headset.</Description>
   </PropertyGroup>
   <ItemGroup>

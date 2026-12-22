@@ -38,15 +38,27 @@ internal sealed class SimulatedSpace(SimulatedSession session, ReferenceSpaceTyp
             world = Kind == ReferenceSpaceType.View ? Poses.Compose(head, Pose) : Pose;
             return true;
         }
-        foreach (var binding in Action.Bindings)
+        if (FollowedBinding is not { } binding)
+            return false;
+        var runtime = SimulatedRuntime.Current!;
+        world = Poses.Compose(binding.Pose == HandPose.Grip ? runtime.Grip(binding.Hand) : runtime.Aim(binding.Hand), Pose);
+        return true;
+    }
+
+    /// <summary>How fast the space moves and turns in the world: as the hand it follows does, and still for a reference space.</summary>
+    internal (Vector3 Linear, Vector3 Angular) WorldVelocity => FollowedBinding is { } binding ? SimulatedRuntime.Current!.Velocity(binding.Hand) : default;
+
+    // The binding that says which hand an action space follows, or null for none.
+    private SimulatedBinding? FollowedBinding
+    {
+        get
         {
-            if (binding.Pose == HandPose.None || binding.Hand < 0 || !binding.InSlot(Slot))
-                continue;
-            var runtime = SimulatedRuntime.Current!;
-            world = Poses.Compose(binding.Pose == HandPose.Grip ? runtime.Grip(binding.Hand) : runtime.Aim(binding.Hand), Pose);
-            return true;
+            if (Action != null)
+                foreach (var binding in Action.Bindings)
+                    if (binding.Pose != HandPose.None && binding.Hand >= 0 && binding.InSlot(Slot))
+                        return binding;
+            return null;
         }
-        return false;
     }
 }
 

@@ -56,6 +56,15 @@ public enum SpaceLocationFlags : ulong
     PositionTracked = 8,
 }
 
+/// <summary>Which parts of a space's velocity can be trusted.</summary>
+[Flags]
+public enum SpaceVelocityFlags : ulong
+{
+    None = 0,
+    LinearValid = 1,
+    AngularValid = 2,
+}
+
 /// <summary>Options of an instance's creation; the core defines none.</summary>
 [Flags]
 public enum InstanceCreateFlags : ulong

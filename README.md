@@ -74,6 +74,7 @@ using var instance = XrInstance.Create(simulated.Runtime, new InstanceOptions { 
 | `XR_FB_display_refresh_rate` | the display's refresh rates, and asking for one |
 | `XR_KHR_visibility_mask` | each eye's hidden and visible area and the edge between them, so that the pixels the lens hides are never shaded |
 | `XR_META_touch_controller_plus` | the Quest Touch Plus controllers' interaction profile |
+| `XR_EXT_hand_tracking` | the joints of the player's bare hands |
 
 With the mask, a session reads each eye's mask into a `VisibilityMask` the program keeps, once at the start and again at each `VisibilityMaskChanged` event: `session.GetVisibilityMask(eye, VisibilityMaskType.HiddenTriangleMesh, mask)`. Its arrays are reused, so reading again allocates nothing; the points lie on the plane one unit in front of the eye, from the tangents of its field of view's angles, and triangles wind counter-clockwise.
 

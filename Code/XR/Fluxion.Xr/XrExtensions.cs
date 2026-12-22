@@ -11,4 +11,5 @@ public static class XrExtensions
     public const string RefreshRate = "XR_FB_display_refresh_rate";
     public const string VisibilityMask = "XR_KHR_visibility_mask";
     public const string TouchPlus = "XR_META_touch_controller_plus";
+    public const string HandTracking = "XR_EXT_hand_tracking";
 }

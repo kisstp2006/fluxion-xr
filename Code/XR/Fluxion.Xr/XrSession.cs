@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using Fluxion.Xr.Native;
 using Native = Fluxion.Xr.Native;
@@ -234,6 +235,25 @@ public sealed unsafe class XrSession : IDisposable
         var space = new XrSpace(this, handle, null);
         Adopt(space);
         return space;
+    }
+
+    /// <summary>
+    /// Makes a tracker of one bare hand's joints. False where hands cannot be tracked: the instance has no
+    /// <see cref="XrExtensions.HandTracking"/>, or the headset or the user's settings do not allow it.
+    /// </summary>
+    public bool TryCreateHandTracker(bool left, [NotNullWhen(true)] out XrHandTracker? tracker)
+    {
+        tracker = null;
+        var functions = Functions;
+        if (!System.Instance.Has(XrExtensions.HandTracking))
+            return false;
+        var info = new HandTrackerCreateInfoEXT { Type = StructureType.HandTrackerCreateInfoEXT, Hand = left ? HandEXT.Left : HandEXT.Right };
+        ulong handle;
+        if (Track(functions.CreateHandTrackerEXT(Handle, &info, &handle)) < 0)
+            return false;
+        tracker = new XrHandTracker(this, handle);
+        Adopt(tracker);
+        return true;
     }
 
     /// <summary>
