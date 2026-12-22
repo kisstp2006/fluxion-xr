@@ -158,7 +158,7 @@ internal sealed class SimulatedAction(SimulatedActionSet set, string name, strin
     {
         foreach (var binding in Bindings)
         {
-            if (binding.Input is not { } input || !binding.InSlot(slot))
+            if (binding.Input is not { } input || !binding.InSlot(slot) || !SimulatedRuntime.Current!.ControllerHeld(binding.Hand))
                 continue;
             state.Active = true;
             state.Boolean |= input.Pressed;
@@ -170,7 +170,7 @@ internal sealed class SimulatedAction(SimulatedActionSet set, string name, strin
         // A pose action is active while it has a pose bound, and has nothing else to read.
         if (Kind == ActionType.PoseInput)
             foreach (var binding in Bindings)
-                state.Active |= binding.Pose != HandPose.None && binding.InSlot(slot);
+                state.Active |= binding.Pose != HandPose.None && binding.InSlot(slot) && SimulatedRuntime.Current!.ControllerHeld(binding.Hand);
     }
 
     private bool Differs(SimulatedActionState before, SimulatedActionState after) => Kind switch

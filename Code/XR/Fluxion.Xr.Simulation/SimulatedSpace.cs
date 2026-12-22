@@ -38,9 +38,9 @@ internal sealed class SimulatedSpace(SimulatedSession session, ReferenceSpaceTyp
             world = Kind == ReferenceSpaceType.View ? Poses.Compose(head, Pose) : Pose;
             return true;
         }
-        if (FollowedBinding is not { } binding)
-            return false;
         var runtime = SimulatedRuntime.Current!;
+        if (FollowedBinding is not { } binding || !runtime.ControllerHeld(binding.Hand))
+            return false;
         world = Poses.Compose(binding.Pose == HandPose.Grip ? runtime.Grip(binding.Hand) : runtime.Aim(binding.Hand), Pose);
         return true;
     }

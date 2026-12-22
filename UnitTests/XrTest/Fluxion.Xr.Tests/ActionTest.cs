@@ -149,6 +149,15 @@ internal static class ActionTest
         var expected = grip.Position + Vector3.Transform(offset.Position, grip.Orientation);
         Test.Bool(Vector3.Distance(moved.Pose.Position, expected) < Tolerance);
 
+        // A controller that is put down is nowhere, and its action rests, until it is picked up again.
+        foreach (var held in new[] { false, true })
+        {
+            rig.Simulated.SetControllerHeld(false, held);
+            Test.Bool(rig.Session.SyncActions([set]) == XrResult.Success);
+            Test.Bool(hand.GetState(rig.Session, XrConstants.NullPath, out PoseState now) == XrResult.Success && now.IsActive == held);
+            Test.Bool(space.Locate(rig.Local, frame.PredictedDisplayTime, out var found) == XrResult.Success && found.Flags.HasFlag(SpaceLocationFlags.PositionValid) == held);
+        }
+
         // Only a pose action has a space.
         Test.Bool(Catch<XrException>(() => rig.Session.CreateActionSpace(unbound, XrConstants.NullPath, Posef.Identity))?.Result == XrResult.ErrorActionTypeMismatch);
     }

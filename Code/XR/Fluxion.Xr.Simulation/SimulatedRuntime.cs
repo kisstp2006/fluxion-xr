@@ -45,6 +45,7 @@ public sealed unsafe class SimulatedRuntime : IDisposable
     private readonly Dictionary<string, SimulatedInput> inputs = [];
     private readonly Posef[] grips = new Posef[2];
     private readonly Posef[] aims = new Posef[2];
+    private readonly bool[] controllerHeld = [true, true];
     private readonly (Vector3 Linear, Vector3 Angular)[] velocities = new (Vector3, Vector3)[2];
     private readonly HandJointPlace[]?[] joints = new HandJointPlace[]?[2];
     private readonly (long Duration, float Frequency, float Amplitude)?[] haptics = new (long, float, float)?[2];
@@ -113,6 +114,11 @@ public sealed unsafe class SimulatedRuntime : IDisposable
         grips[HandIndex(left)] = grip;
         aims[HandIndex(left)] = aim;
     }
+
+    /// <summary>Whether a hand holds its controller, as both do to begin with. One put down is not tracked, and its input is not active.</summary>
+    public void SetControllerHeld(bool left, bool held) => controllerHeld[HandIndex(left)] = held;
+
+    internal bool ControllerHeld(int hand) => hand < 0 || controllerHeld[hand];
 
     /// <summary>
     /// How fast a hand moves in the room, in metres a second, and turns, in radians a second about each of the room's axes: what the hand's
